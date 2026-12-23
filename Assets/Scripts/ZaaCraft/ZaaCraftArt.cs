@@ -4,7 +4,7 @@ using UnityEngine;
 // ZAACRAFT - bütün görsel ve sesler burada kodla çizilir / üretilir, dışarıdan dosya kullanılmaz
 public static class ZcArt
 {
-	const int N = 16;
+	const int N = 32;        // boya kalemi tarzı, 32x32
 	const int Cols = 32;     // atlas: 32 sütun
 	const int Rows = 4;      // 4 parlaklık satırı (üst, z yanı, x yanı, alt)
 	static readonly float[] Shade = { 1f, 0.82f, 0.68f, 0.55f };
@@ -35,110 +35,150 @@ public static class ZcArt
 		return new Color32((byte)Mathf.Clamp(c.r * f, 0, 255), (byte)Mathf.Clamp(c.g * f, 0, 255), (byte)Mathf.Clamp(c.b * f, 0, 255), c.a);
 	}
 
+	// Tarz: okul defterine boya kalemiyle çizim
+	static readonly int Ink = 0x2b2233;
+
+	static Color32 Crayon(int hex, int x, int y, int s)
+	{
+		// eğik tarama çizgileri + kâğıt dokusu
+		float stroke = Rnd((x + y) / 3, (x - y + 64) / 11, s);
+		Color32 c = Mul(C(hex), 0.9f + stroke * 0.2f);
+		if (Rnd(x, y, s + 91) > 0.93f) c = Color32.Lerp(c, C(0xfff8e8), 0.45f);
+		return c;
+	}
+
+	static float Seg(float x, float y, float ax, float ay, float bx, float by)
+	{
+		float dx = bx - ax, dy = by - ay;
+		float t = Mathf.Clamp01(((x - ax) * dx + (y - ay) * dy) / Mathf.Max(0.001f, dx * dx + dy * dy));
+		float ex = x - ax - dx * t, ey = y - ay - dy * t;
+		return Mathf.Sqrt(ex * ex + ey * ey);
+	}
+	static float Dist(float x, float y, float cx, float cy) { return Mathf.Sqrt((x - cx) * (x - cx) + (y - cy) * (y - cy)); }
+
 	static Color32 TilePixel(int tile, int x, int y)
 	{
-		float n = 0.88f + Rnd(x, y, tile) * 0.24f;
-		int edge = Mathf.Min(Mathf.Min(x, y), Mathf.Min(N - 1 - x, N - 1 - y));
+		// elle çizilmiş gibi dalgalı kenar
+		float wob = Mathf.Sin(x * 0.55f + tile) * 0.6f + Mathf.Sin(y * 0.47f + tile * 2) * 0.6f;
+		float edge = Mathf.Min(Mathf.Min(x, y), Mathf.Min(N - 1 - x, N - 1 - y)) + wob * 0.5f;
+		if (edge < 0.9f) return C(Ink);
 		switch (tile)
 		{
-			case TCobble:
+			case TCobble: // yuvarlak çakıl taşları
 			{
-				// Rastgele taş hücreleri
-				float d1 = 99f, d2 = 99f; int best = 0;
-				for (int i = 0; i < 11; i++)
-				{
-					float px = Rnd(i, 3, 71) * N, py = Rnd(i, 9, 72) * N;
-					float dx = Mathf.Abs(x - px), dy = Mathf.Abs(y - py);
-					dx = Mathf.Min(dx, N - dx); dy = Mathf.Min(dy, N - dy);
-					float d = dx * dx + dy * dy;
-					if (d < d1) { d2 = d1; d1 = d; best = i; } else if (d < d2) d2 = d;
-				}
-				if (Mathf.Sqrt(d2) - Mathf.Sqrt(d1) < 0.9f) return Mul(C(0x5a5a5f), n);
-				return Mul(C(0x8d8d92), n * (0.85f + Rnd(best, 1, 5) * 0.3f));
+				int row = y / 11, ox = (row % 2) * 8;
+				int col = ((x + ox) / 16) % 2;
+				float d = Dist((x + ox) % 16, y % 11, 7.5f, 5f);
+				float e = Mathf.Sqrt(Mathf.Pow(((x + ox) % 16 - 7.5f) / 7.4f, 2) + Mathf.Pow((y % 11 - 5f) / 5.2f, 2));
+				if (e > 1f) return Crayon(0x6b6478, x, y, tile);
+				if (e > 0.82f || d < 0f) return C(Ink);
+				return Crayon((row + col) % 2 == 0 ? 0xb7b0c6 : 0x9d97b0, x, y, tile);
 			}
-			case TPlanks:
-				if (y % 4 == 0) return Mul(C(0x6f4f2a), n);
-				if ((x + (y / 4) * 7) % N == 0) return Mul(C(0x7a5830), n);
-				return Mul(C(0xb98a50), 0.92f + Rnd(x / 3, y, 4) * 0.16f);
+			case TPlanks: // dikey cetvel tahtaları
+				if (x % 11 == 0) return C(Ink);
+				if (Dist(x % 11, y, 5.5f, (x / 11) % 2 == 0 ? 26 : 6) < 1.8f) return C(0x5a3418);
+				return Crayon((x / 11) % 2 == 0 ? 0xe8a95a : 0xd6924a, x, y, tile);
 			case TLog:
-				return Mul(x % 4 == 0 ? C(0x4a3520) : C(0x6e5232), 0.85f + Rnd(x, y / 3, 8) * 0.3f);
-			case TLogTop:
-				if (edge == 0) return Mul(C(0x5b4328), n);
-				return Mul(edge % 2 == 0 ? C(0xa67c48) : C(0xc89c62), n);
-			case TTable:
-				if (y >= 12) return Mul(C(0x7c5427), n);
-				if (x == 7 || x == 8 || edge == 0) return Mul(C(0x5e4020), n);
-				if (y > 4 && y < 10 && (x == 3 || x == 12)) return Mul(C(0xbfc4c8), n);
-				return Mul(C(0xa87a42), n);
+				if (Seg(x, y % 16, 8, 2, 10, 11) < 1.2f || Seg(x, y % 16, 23, 6, 21, 15) < 1.2f) return C(0x3d2316);
+				return Crayon(0x93603a, x, y, tile);
+			case TLogTop: // spiral
+			{
+				float r = Dist(x, y, 15.5f, 15.5f), a = Mathf.Atan2(y - 15.5f, x - 15.5f);
+				if (Mathf.Repeat(r - a * 0.8f, 5f) < 1.1f && r < 13) return C(0x7a4a24);
+				return Crayon(r > 13 ? 0x93603a : 0xf0c285, x, y, tile);
+			}
+			case TTable: // çizgili defter masası
+				if (y >= 24) return y == 24 ? C(Ink) : Crayon(0x3f8fd0, x, y, tile);
+				if (Seg(x, y, 6, 0, 6, 23) < 2f || Seg(x, y, 25, 0, 25, 23) < 2f) return Crayon(0x7a4a24, x, y, tile);
+				return Crayon(0xe8b870, x, y, tile);
 			case TTableTop:
-				if (edge == 0) return Mul(C(0x5e4020), n);
-				if (x == 5 || x == 10 || y == 5 || y == 10) return Mul(C(0x80592c), n);
-				return Mul(C(0xc4935a), n);
-			case TTnt:
-				if (y >= 5 && y <= 10)
+				if (Seg(x, y, 8, 8, 23, 23) < 1.8f) return C(0xe0483c);
+				if (Seg(x, y, 8, 23, 23, 8) < 1.8f) return C(0x3f8fd0);
+				return y % 6 == 0 ? C(0x8fbbe0) : Crayon(0xfbf3dc, x, y, tile);
+			case TTnt: // havai fişek demeti
+				if (y >= 12 && y <= 19)
 				{
-					string[] t = { "###.#..#.###", ".#..##.#..#.", ".#..#.##..#.", ".#..#..#..#." };
-					int ty = 9 - y, tx = x - 2;
-					if (ty >= 0 && ty < 4 && tx >= 0 && tx < 12 && t[ty][tx] == '#') return C(0x202020);
-					return Mul(C(0xe8e4da), n);
+					if (y == 12 || y == 19) return C(Ink);
+					if (Dist(x, y, 10, 15.5f) < 2 || Dist(x, y, 16, 15.5f) < 2 || Dist(x, y, 22, 15.5f) < 2) return C(0xe0483c);
+					return Crayon(0xffd447, x, y, tile);
 				}
-				return Mul(x % 4 == 3 ? C(0x9c2a20) : C(0xd4422f), n);
+				return x % 8 == 0 ? C(Ink) : Crayon((x / 8) % 2 == 0 ? 0xe0483c : 0xf2704f, x, y, tile);
 			case TTntTop:
-				if ((x - 7) * (x - 7) + (y - 7) * (y - 7) < 6) return C(0x2a2a2a);
-				return Mul(C(0xc23c2b), n);
-			case TChest:
-				if (edge == 0 || y == 10) return Mul(C(0x4d3414), n);
-				if (x >= 7 && x <= 8 && y >= 8 && y <= 11) return C(0xd8d8d8);
-				return Mul(C(0xb0792f), n);
+				if (Seg(x, y, 16, 16, 24, 25) < 1.6f) return C(Ink);
+				if (Dist(x, y, 24, 25) < 3) return C(0xffd447);
+				return Crayon(0xe0483c, x, y, tile);
+			case TChest: // okul çantası
+				if (y == 20) return C(Ink);
+				if (x >= 12 && x <= 19 && y >= 15 && y <= 22) return Crayon(0xffd447, x, y, tile);
+				if (Seg(x, y, 6, 4, 25, 4) < 1f) return C(Ink);
+				return Crayon(y > 20 ? 0x2f9e6b : 0x3fb57e, x, y, tile);
 			case TChestTop:
-				return Mul(edge == 0 ? C(0x4d3414) : C(0xb0792f), n);
-			case TIron:
-				if (edge == 0) return Mul(C(0xa8a8a8), n);
-				return Mul(y % 5 == 0 ? C(0xc2c2c2) : C(0xe2e2e2), 0.96f + Rnd(x, y, 2) * 0.06f);
-			case TDiamond:
-				if (edge == 0) return Mul(C(0x2f9d98), n);
-				return Mul((x + y) % 6 == 0 ? C(0xc8fffb) : C(0x62dcd4), 0.92f + Rnd(x, y, 3) * 0.12f);
-			case TFurnace:
-				if (edge == 0) return Mul(C(0x4c4c50), n);
-				if (x >= 4 && x <= 11 && y >= 2 && y <= 7) return y <= 4 ? Mul(C(0xf08a24), 0.8f + Rnd(x, y, 9) * 0.5f) : C(0x1c1c1e);
-				return Mul(C(0x86868a), n);
+				return Crayon(Mathf.Abs(x - 16) < 3 ? 0xffd447 : 0x2f9e6b, x, y, tile);
+			case TIron: // ataş deseni
+				if (Mathf.Abs(Seg(x, y, 11, 11, 21, 21) - 5f) < 1.2f) return C(0x6a7590);
+				return Crayon(0xdfe6f2, x, y, tile);
+			case TDiamond: // yıldızlı
+			{
+				float a = Mathf.Atan2(y - 15.5f, x - 15.5f), r = Dist(x, y, 15.5f, 15.5f);
+				float star = 7f + 4f * Mathf.Cos(a * 5f - Mathf.PI / 2f * 5f);
+				if (Mathf.Abs(r - star) < 1.1f) return C(Ink);
+				return Crayon(r < star ? 0xfff19a : 0x45c8d8, x, y, tile);
+			}
+			case TFurnace: // soba
+				if (Dist(x, y, 16, 11) < 8 && y > 4)
+				{
+					if (y < 9 + 4 * Rnd(x / 3, 0, 5)) return Crayon(0xff9a2e, x, y, tile);
+					return C(0x2b2233);
+				}
+				if (y == 23 || Dist(x, y, 9, 27) < 2 || Dist(x, y, 22, 27) < 2) return C(Ink);
+				return Crayon(0x8a86a0, x, y, tile);
 			case TFurnaceTop:
-				return Mul(edge == 0 ? C(0x4c4c50) : C(0x7a7a7e), n);
-			case TEnch:
-				if (y >= 12) return Mul(C(0x9c2440), n);
-				return Mul((x + y * 2) % 7 == 0 ? C(0x7a4fd0) : C(0x2a2140), n);
+				return Crayon(Mathf.Abs(Dist(x, y, 16, 16) - 8) < 1.5f ? 0x4a4660 : 0x8a86a0, x, y, tile);
+			case TEnch: // kalem kutusu
+				if (y == 22) return C(Ink);
+				if (Seg(x, y, 7, 7, 22, 16) < 2.2f) return C(0xffd447);
+				if (Dist(x, y, 24, 17) < 2.2f) return C(0xf48fb1);
+				return Crayon(0x8a5ad6, x, y, tile);
 			case TEnchTop:
 			{
-				int m = Mathf.Abs(x * 2 - 15) + Mathf.Abs(y * 2 - 15);
-				if (m < 7) return Mul(C(0x7ff5ee), n);
-				if (m < 11) return Mul(C(0x7a4fd0), n);
-				return Mul(edge == 0 ? C(0x5c1428) : C(0x9c2440), n);
+				float r = Dist(x, y, 16, 16), a = Mathf.Atan2(y - 16, x - 16);
+				if (r < 12 && Mathf.Repeat(r - a * 1.6f, 7f) < 2f) return C(0xfff19a);
+				return Crayon(0x8a5ad6, x, y, tile);
 			}
 			case TLamp:
-			case TLampOn:
-				if (edge == 0 || x == 7 || y == 7) return Mul(C(0x4a3020), n);
-				return tile == TLamp ? Mul(C(0x7d5230), n) : Mul(C(0xffd873), 0.95f + Rnd(x, y, 3) * 0.1f);
-			case TWire: return Mul(C(0x5e1010), n);
-			case TWireOn: return Mul(C(0xff3020), n);
-			case TLever: return Mul(y > 11 ? C(0xc83020) : C(0x7a5830), n);
-			case TStone: return Mul(C(0x9a9a9e), 0.94f + Rnd(x / 2, y, 7) * 0.12f);
-			case TZSkin: return Mul(C(0x6f9a62), n);
-			case TZCloth: return Mul(x % 5 == 0 ? C(0x4d3b6b) : C(0x6a5290), n);
-			case TZFace:
-				if ((y == 8 || y == 9) && (x == 3 || x == 4 || x == 11 || x == 12)) return C(0xf4e04a);
-				if (y >= 3 && y <= 4 && x >= 4 && x <= 11) return x % 2 == 0 ? C(0xe8e4da) : C(0x2a1a1a);
-				return y > 12 ? Mul(C(0x33402c), n) : Mul(C(0x6f9a62), n);
-			case TBone: return Mul(y % 4 == 0 ? C(0x8c8a80) : C(0xdcd9cc), n);
+			case TLampOn: // ampul
+				if (Dist(x, y, 16, 18) < 8 || (x >= 12 && x <= 19 && y >= 5 && y < 12))
+				{
+					if (y < 11) return y % 3 == 0 ? C(Ink) : C(0xa8a8b8);
+					return Crayon(tile == TLampOn ? 0xfff06a : 0xc8c0a0, x, y, tile);
+				}
+				return Crayon(tile == TLampOn ? 0xf2a93b : 0x6a5a78, x, y, tile);
+			case TWire: return Crayon(0x7a2450, x, y, tile);
+			case TWireOn: return Crayon(0xff4fa0, x, y, tile);
+			case TLever: return Crayon(y > 22 ? 0xe0483c : 0x3f8fd0, x, y, tile);
+			case TStone:
+				if (Seg(x, y, 5, 22, 13, 19) < 0.9f || Seg(x, y, 18, 9, 27, 12) < 0.9f || Seg(x, y, 13, 19, 15, 14) < 0.9f) return C(0x57506a);
+				return Crayon(0xaaa4bc, x, y, tile);
+			case TZSkin: return Crayon(0x9ad06a, x, y, tile);
+			case TZCloth: return y % 8 < 3 ? Crayon(0xf2704f, x, y, tile) : Crayon(0x3f6fb0, x, y, tile);
+			case TZFace: // tek büyük, bir küçük göz
+				if (Dist(x, y, 11, 19) < 2.5f || Dist(x, y, 23, 18) < 1.6f) return C(Ink);
+				if (Dist(x, y, 11, 19) < 6 || Dist(x, y, 23, 18) < 4) return C(0xffffff);
+				if (Seg(x, y, 8, 8, 13, 6) < 1.3f || Seg(x, y, 13, 6, 18, 9) < 1.3f || Seg(x, y, 18, 9, 24, 7) < 1.3f) return C(Ink);
+				return Crayon(0x9ad06a, x, y, tile);
+			case TBone: return y % 8 == 0 ? C(0x8c86a0) : Crayon(0xf6f0dc, x, y, tile);
 			case TBoneFace:
-				if (y >= 7 && y <= 10 && ((x >= 2 && x <= 5) || (x >= 10 && x <= 13))) return C(0x1c1c20);
-				if (y == 3 && x >= 3 && x <= 12) return C(0x4a4844);
-				return Mul(C(0xdcd9cc), n);
-			case TPatlakFace:
-				if (y >= 9 && y <= 11 && ((x >= 3 && x <= 5) || (x >= 10 && x <= 12))) return C(0xffffff);
-				if (y >= 4 && y <= 6 && x >= 4 && x <= 11) return (x + y) % 2 == 0 ? C(0x202020) : C(0xf0c030);
-				return Mul(x % 4 == 3 ? C(0x9c2a20) : C(0xd4422f), n);
+				if (Seg(x, y, 6, 22, 13, 16) < 1.4f || Seg(x, y, 6, 16, 13, 22) < 1.4f || Seg(x, y, 19, 22, 26, 16) < 1.4f || Seg(x, y, 19, 16, 26, 22) < 1.4f) return C(Ink);
+				if (y >= 6 && y <= 11 && x >= 8 && x <= 23) return x % 4 == 0 || y == 6 || y == 11 ? C(Ink) : C(0xffffff);
+				return Crayon(0xf6f0dc, x, y, tile);
+			case TPatlakFace: // şaşkın balon
+				if (Dist(x, y, 16, 9) < 4) return C(Ink);
+				if (Dist(x, y, 10, 21) < 2 || Dist(x, y, 22, 21) < 2) return C(Ink);
+				if (Dist(x, y, 10, 21) < 4.5f || Dist(x, y, 22, 21) < 4.5f) return C(0xffffff);
+				return Crayon(0xff7a3c, x, y, tile);
 			default:
-				return Mul(C(0x86603f), 0.8f + Rnd(x, y, 6) * 0.4f);
+				if (Dist(x, y, 9, 21) < 2 || Dist(x, y, 22, 12) < 2.5f || Dist(x, y, 13, 6) < 1.5f) return C(0x5a3418);
+				return Crayon(0xb0764a, x, y, tile);
 		}
 	}
 
@@ -227,153 +267,191 @@ public static class ZcArt
 		tr.Add(b); tr.Add(b + 2); tr.Add(b + 1); tr.Add(b + 2); tr.Add(b + 3); tr.Add(b + 1);
 	}
 
-	// ---------- Eşya ikonları ----------
-	static readonly string[] PickShape = {
-		"................", "................", "....MMMMMM......", "...MmmmmmmMM....", "....MM...MmmMM..", ".........HhMmM..", "........Hh.MmM..", ".......Hh...MmM.",
-		"......Hh....MmM.", ".....Hh.....MmM.", "....Hh......MM..", "...Hh...........", "..Hh............", ".Hh.............", ".H..............", "................" };
-	static readonly string[] AxeShape = {
-		"................", "................", ".......MM.......", "......MmmM.HH...", ".....MmmmmMHh...", ".....MmmmmHh....", ".....MmmmHhM....", "......MMHhmM....",
-		".......HhMM.....", "......Hh........", ".....Hh.........", "....Hh..........", "...Hh...........", "..Hh............", "..H.............", "................" };
-	static readonly string[] SwordShape = {
-		".............MMM", "............MmmM", "...........MmmM.", "..........MmmM..", ".........MmmM...", "........MmmM....", ".......MmmM.....", "..MM..MmmM......",
-		"..MmMMmmM.......", "...MmMmM........", "...MmMM.........", "..HhMmM.........", ".Hh..MmM........", "Hh....MM........", "H...............", "................" };
-	static readonly string[] StickShape = {
-		"................", "................", "............HH..", "...........HhH..", "..........HhH...", ".........HhH....", "........HhH.....", ".......HhH......",
-		"......HhH.......", ".....HhH........", "....HhH.........", "...HhH..........", "..HhH...........", "..HH............", "................", "................" };
-	static readonly string[] IngotShape = {
-		"................", "................", "................", "................", "......MMMMMMM...", ".....MmmmmmmM...", "....MmmmmmmMdM..", "...MmmmmmmMddM..",
-		"..MMMMMMMMdddM..", "..MddddddMddM...", "..MddddddMdM....", "..MMMMMMMMM.....", "................", "................", "................", "................" };
-	static readonly string[] GemShape = {
-		"................", "................", "................", "....MMMMMMMM....", "...MmmdmmdmmM...", "..MmmdmmmmdmmM..", "..MMMMMMMMMMMM..", "...MdmmmmmmdM...",
-		"....MdmmmmdM....", ".....MdmmdM.....", "......MddM......", ".......MM.......", "................", "................", "................", "................" };
-	static readonly string[] PowderShape = {
-		"................", "................", "................", "................", "................", ".......M........", "......MmM..M....", ".....MmdmM......",
-		"....MmmmdmM.....", "...MmdmmmmmM....", "..MmmmmdmmdmM...", "..MdmmmmmmmmMM..", ".MMMMMMMMMMMMMM.", "................", "................", "................" };
-	static readonly string[] AppleShape = {
-		"................", ".........H......", "........H.GG....", ".......HHGGG....", "....MMMHMMMM....", "...MmmmMmmmmM...", "..MmwmmmmmmmmM..", "..MwwmmmmmmmmM..",
-		"..MwmmmmmmmmdM..", "..MmmmmmmmmmdM..", "..MmmmmmmmmddM..", "...MmmmmmmddM...", "...MmmmmmdddM...", "....MMdMMdMM....", "................", "................" };
-	static readonly string[] BreadShape = {
-		"................", "................", "..........MMMM..", "........MMmmmmM.", ".......MmmwmmmM.", "......MmmmmwmmM.", ".....MmwmmmmmdM.", "....MmmmwmmmdM..",
-		"...MmmmmmmmdM...", "..MmwmmmmmdM....", "..MmmwmmmdM.....", "..MmmmmmdM......", "..MdmmddM.......", "...MMMMM........", "................", "................" };
+	// ---------- Eşya ikonları (vektör şekiller + mürekkep kenar) ----------
+	static readonly int[] TierColor = { 0xd6924a, 0xaaa4bc, 0xdfe6f2, 0x45c8d8 };
 
-	static readonly string[] HelmetShape = {
-		"................", "................", "................", "....MMMMMMMM....", "...MwwmmmmmmM...", "..MwmmmmmmmmdM..", "..MmmmmmmmmmdM..", "..MmmmmmmmmmdM..",
-		"..MmmMMMMMMmdM..", "..MmmM....MmdM..", "..MmmM....MmdM..", "..MMMM....MMMM..", "................", "................", "................", "................" };
-	static readonly string[] ChestShape = {
-		"................", "..MMMM....MMMM..", ".MwmmmM..MmmmdM.", ".MmmmmmMMmmmmdM.", ".MmmmmmmmmmmmdM.", ".MMMmmmmmmmmMMM.", "...MwmmmmmmdM...", "...MmmmmmmmdM...",
-		"...MmmmmmmmdM...", "...MmmmmmmmdM...", "...MmmmmmmmdM...", "...MmmmmmmmdM...", "...MmmmmmmddM...", "...MMMMMMMMMM...", "................", "................" };
-	static readonly string[] LegsShape = {
-		"................", "...MMMMMMMMMM...", "...MwmmmmmmdM...", "...MmmmmmmmdM...", "...MmmmmmmmdM...", "...MmmmMMmmdM...", "...MmmM..MmdM...", "...MmmM..MmdM...",
-		"...MmmM..MmdM...", "...MmmM..MmdM...", "...MmmM..MmdM...", "...MmmM..MmdM...", "...MmmM..MmdM...", "...MMMM..MMMM...", "................", "................" };
-	static readonly string[] BootsShape = {
-		"................", "................", "................", "................", "...MMMM..MMMM...", "...MwmM..MmdM...", "...MmmM..MmdM...", "...MmmM..MmdM...",
-		"...MmmM..MmdM...", ".MMMmmM..MmmMMM.", ".MwmmmM..MmmmdM.", ".MmmmmM..MmmmdM.", ".MMMMMM..MMMMMM.", "................", "................", "................" };
-	static readonly string[] BowShape = {
-		"................", ".....HHHHHH.....", "...HHhhhhww.....", "..Hhh....w......", ".Hh.....w.......", ".Hh....w........", "Hh....w.........", "Hh...w..........",
-		"Hh..w...........", "Hh.w............", ".Hw.............", ".Hw.............", "..w.............", "................", "................", "................" };
-	static readonly string[] ArrowShape = {
-		"................", "............MMM.", "...........MmmM.", "...........HmmM.", "..........HhMM..", ".........Hh.....", "........Hh......", ".......Hh.......",
-		"......Hh........", ".....Hh.........", "...wHh..........", "..wwh...........", "..wwww..........", "...ww...........", "................", "................" };
-	static readonly string[] MeatShape = {
-		"................", "................", "................", ".......MMMMM....", ".....MMmmmmmM...", "....MmmwwmmmmM..", "...MmmwmmmmmmM..", "...MmmmmmmmmdM..",
-		"...MmmmmmmmddM..", "....MmmmmmddM...", "...wwMMmmddM....", "..wwwwwMMMM.....", "..wwww..........", "...ww...........", "................", "................" };
+	class Pad
+	{
+		public readonly Color32[] px = new Color32[N * N];
+		public void Put(int hex, System.Func<float, float, bool> inside)
+		{
+			for (int y = 0; y < N; y++)
+				for (int x = 0; x < N; x++)
+					if (inside(x, y)) px[y * N + x] = Crayon(hex, x, y, hex & 255);
+		}
+		public void Line(int hex, float ax, float ay, float bx, float by, float w) { Put(hex, (x, y) => Seg(x, y, ax, ay, bx, by) <= w); }
+		public void Dot(int hex, float cx, float cy, float r) { Put(hex, (x, y) => Dist(x, y, cx, cy) <= r); }
+		public void Box(int hex, float x0, float y0, float x1, float y1) { Put(hex, (x, y) => x >= x0 && x <= x1 && y >= y0 && y <= y1); }
+		public void Outline()
+		{
+			var src = (Color32[])px.Clone();
+			for (int y = 0; y < N; y++)
+				for (int x = 0; x < N; x++)
+				{
+					if (src[y * N + x].a != 0) continue;
+					bool near = false;
+					for (int dy = -1; dy <= 1; dy++)
+						for (int dx = -1; dx <= 1; dx++)
+						{
+							int i = x + dx, j = y + dy;
+							if (i >= 0 && j >= 0 && i < N && j < N) near |= src[j * N + i].a != 0;
+						}
+					if (near) px[y * N + x] = C(Ink);
+				}
+		}
+	}
 
-	static readonly int[] TierDark = { 0x6b4a22, 0x5c5c60, 0x8f8f94, 0x1f8d88 };
-	static readonly int[] TierLight = { 0xb98a50, 0x9b9ba0, 0xeeeeee, 0x5fe8df };
+	public static Color32[] IconPixels(int id)
+	{
+		ZcItem def = ZcItems.Get(id);
+		var p = new Pad();
+		const int wood = 0x93603a;
+		if (def != null && def.block)
+		{
+			// defterden kesilmiş çıkartma gibi: yuvarlak köşeli kare
+			int side, top;
+			Tiles(id, out side, out top);
+			for (int y = 3; y < 29; y++)
+				for (int x = 3; x < 29; x++)
+				{
+					float cx = Mathf.Clamp(x, 8, 23), cy = Mathf.Clamp(y, 8, 23);
+					if (Dist(x, y, cx, cy) <= 5.2f) p.px[y * N + x] = TilePixel(side, (x - 3) * 31 / 25, (y - 3) * 31 / 25);
+				}
+		}
+		else if (def != null && def.tool != ZcTool.None)
+		{
+			int col = TierColor[(id - ZcItems.ToolBase) / 3];
+			if (def.tool == ZcTool.Pickaxe)
+			{
+				p.Line(wood, 16, 3, 16, 24, 2.2f);
+				p.Line(col, 4, 19, 11, 26, 2.6f); p.Line(col, 11, 26, 21, 26, 2.6f); p.Line(col, 21, 26, 28, 19, 2.6f);
+				p.Box(0xe0483c, 13, 21, 19, 23);
+			}
+			else if (def.tool == ZcTool.Axe)
+			{
+				p.Line(wood, 11, 3, 17, 28, 2.2f);
+				p.Put(col, (x, y) => Dist(x, y, 17, 21) <= 10 && x >= 16 + (y - 21) * 0.24f);
+				p.Box(0xe0483c, 13, 18, 18, 20);
+			}
+			else
+			{
+				p.Line(col, 12, 13, 21, 23, 3f); p.Line(col, 21, 23, 27, 28, 1.6f);
+				p.Line(0xffd447, 7, 18, 18, 8, 2f);
+				p.Line(wood, 11, 12, 6, 6, 2f); p.Dot(0xe0483c, 5, 5, 3);
+			}
+		}
+		else if (def != null && def.armor > 0)
+		{
+			int col = TierColor[Mathf.Min(3, (id - ZcItems.ArmorBase) / 4 + 2)];
+			if (def.piece == 0) // şapka
+			{
+				p.Put(col, (x, y) => Dist(x, y, 14, 12) <= 11 && y >= 12);
+				p.Box(col, 14, 10, 29, 13); p.Box(0xe0483c, 3, 13, 25, 15); p.Dot(0xffd447, 14, 24, 2.5f);
+			}
+			else if (def.piece == 1) // yelek
+			{
+				p.Box(col, 7, 4, 24, 27); p.Put(0x000000, (x, y) => false);
+				for (int y = 19; y < N; y++) for (int x = 0; x < N; x++) if (Dist(x, y, 15.5f, 29) < 7) p.px[y * N + x] = new Color32(0, 0, 0, 0);
+				p.Line(0xffd447, 15.5f, 5, 15.5f, 21, 1.2f); p.Box(0xe0483c, 8, 8, 13, 11);
+			}
+			else if (def.piece == 2) // şort
+			{
+				p.Box(col, 6, 18, 25, 26); p.Box(col, 6, 6, 13, 18); p.Box(col, 18, 6, 25, 18); p.Box(0xe0483c, 6, 23, 25, 25);
+			}
+			else // spor ayakkabı
+			{
+				p.Box(col, 3, 9, 10, 23); p.Dot(col, 12, 12, 4); p.Box(col, 18, 9, 25, 23); p.Dot(col, 27, 12, 4);
+				p.Box(0xe0483c, 3, 7, 15, 9); p.Box(0xe0483c, 18, 7, 30, 9);
+			}
+		}
+		else if (id == ZcItems.Coal) { p.Dot(0x45405a, 12, 13, 8); p.Dot(0x332e44, 21, 17, 7); p.Dot(0x45405a, 16, 21, 5); p.Line(0xaaa4bc, 9, 16, 13, 18, 1); }
+		else if (id == ZcItems.Meat || id == ZcItems.CookedMeat) // sosis
+		{
+			int col = id == ZcItems.Meat ? 0xf27c8c : 0xb8642e;
+			p.Line(col, 8, 10, 23, 21, 6);
+			p.Line(0xf6f0dc, 27, 24, 28, 25, 1.5f); p.Line(0xf6f0dc, 3, 6, 4, 7, 1.5f);
+			p.Line(id == ZcItems.Meat ? 0xffc0c8 : 0x6a3416, 10, 15, 13, 11, 0.8f);
+			p.Line(id == ZcItems.Meat ? 0xffc0c8 : 0x6a3416, 17, 20, 20, 15, 0.8f);
+		}
+		else if (id == ZcItems.Bow) // sapan
+		{
+			p.Line(wood, 16, 3, 16, 15, 2.5f); p.Line(wood, 16, 15, 7, 27, 2.2f); p.Line(wood, 16, 15, 25, 27, 2.2f);
+			p.Line(0xe0483c, 7, 27, 16, 20, 1); p.Line(0xe0483c, 25, 27, 16, 20, 1);
+		}
+		else if (id == ZcItems.Arrow) // kâğıt uçak
+		{
+			// iki kanat: burun sağ üstte
+			System.Func<float, float, float, float, float, float, float, float, bool> tri = (x, y, ax, ay, bx, by, cx, cy) =>
+			{
+				float d1 = (x - bx) * (ay - by) - (ax - bx) * (y - by), d2 = (x - cx) * (by - cy) - (bx - cx) * (y - cy), d3 = (x - ax) * (cy - ay) - (cx - ax) * (y - ay);
+				return !((d1 < 0 || d2 < 0 || d3 < 0) && (d1 > 0 || d2 > 0 || d3 > 0));
+			};
+			p.Put(0xfbf3dc, (x, y) => tri(x, y, 29, 28, 2, 19, 14, 14));
+			p.Put(0x8fbbe0, (x, y) => tri(x, y, 29, 28, 14, 14, 20, 3));
+			p.Line(0x3f8fd0, 29, 28, 14, 14, 0.8f);
+		}
+		else if (id == ZcItems.Iron) { p.Line(0xdfe6f2, 9, 6, 9, 22, 2); p.Line(0xdfe6f2, 9, 22, 22, 27, 2); p.Line(0xdfe6f2, 22, 27, 22, 8, 2); p.Line(0xdfe6f2, 22, 8, 15, 5, 2); p.Line(0xdfe6f2, 15, 5, 15, 20, 2); }
+		else if (id == ZcItems.Diamond) // yıldız
+		{
+			p.Put(0x45c8d8, (x, y) => Dist(x, y, 15.5f, 15.5f) <= 9.5f + 4.5f * Mathf.Cos(Mathf.Atan2(y - 15.5f, x - 15.5f) * 5f - Mathf.PI * 2.5f));
+			p.Dot(0xfff19a, 15.5f, 15.5f, 4);
+		}
+		else if (id == ZcItems.Gunpowder) { p.Dot(0x6b6478, 10, 9, 5); p.Dot(0x8a86a0, 17, 12, 6); p.Dot(0x6b6478, 23, 9, 5); p.Line(0xffd447, 17, 18, 23, 27, 1); p.Dot(0xff9a2e, 23, 27, 2.5f); }
+		else if (id == ZcItems.Apple) // elma (ısırılmış)
+		{
+			p.Put(0x8ccf3f, (x, y) => (Dist(x, y, 12, 13) <= 9 || Dist(x, y, 20, 13) <= 9) && Dist(x, y, 29, 17) > 6);
+			p.Line(wood, 16, 21, 18, 28, 1.3f); p.Dot(0x2f9e6b, 22, 26, 3);
+		}
+		else if (id == ZcItems.Bread) // sandviç
+		{
+			p.Put(0xf0c285, (x, y) => y >= 7 && x >= 3 && x <= 28 && y <= 27 - Mathf.Abs(x - 15.5f) * 0.7f);
+			p.Box(0x8ccf3f, 3, 12, 28, 14); p.Box(0xe0483c, 3, 15, 27, 16);
+		}
+		else { p.Line(wood, 6, 6, 25, 25, 2.2f); p.Line(wood, 17, 17, 16, 24, 1.2f); }
+		p.Outline();
+		return p.px;
+	}
 
 	public static Texture2D Icon(int id)
 	{
 		Texture2D t;
 		if (icons.TryGetValue(id, out t) && t != null) return t;
-		ZcItem def = ZcItems.Get(id);
 		t = NewTex(N, N);
-		var px = new Color32[N * N];
-		if (def != null && def.block)
-		{
-			int side, top;
-			Tiles(id, out side, out top);
-			// Eğik küp görünümü: üstte ince üst yüz, altta ön yüz
-			for (int y = 0; y < N; y++)
-				for (int x = 0; x < N; x++)
-					px[y * N + x] = y >= 12 ? Mul(TilePixel(top, x, (y - 12) * 4), 1.12f) : Mul(TilePixel(side, x, y * 16 / 12), 0.86f);
-		}
-		else
-		{
-			string[] s = StickShape; int dark = 0x4f3517, light = 0x8a6231;
-			if (def != null && def.tool != ZcTool.None)
-			{
-				int tier = (id - ZcItems.ToolBase) / 3;
-				dark = TierDark[tier]; light = TierLight[tier];
-				s = def.tool == ZcTool.Pickaxe ? PickShape : def.tool == ZcTool.Axe ? AxeShape : SwordShape;
-			}
-			else if (def != null && def.armor > 0)
-			{
-				int tier = (id - ZcItems.ArmorBase) / 4 + 2;
-				dark = TierDark[tier]; light = TierLight[tier];
-				s = def.piece == 0 ? HelmetShape : def.piece == 1 ? ChestShape : def.piece == 2 ? LegsShape : BootsShape;
-			}
-			else if (id == ZcItems.Coal) { s = PowderShape; dark = 0x101012; light = 0x38383c; }
-			else if (id == ZcItems.Meat) { s = MeatShape; dark = 0x8c2030; light = 0xe86a78; }
-			else if (id == ZcItems.CookedMeat) { s = MeatShape; dark = 0x5a2c10; light = 0xb0662c; }
-			else if (id == ZcItems.Bow) { s = BowShape; dark = 0xb0b0b0; light = 0xf0f0f0; }
-			else if (id == ZcItems.Arrow) { s = ArrowShape; dark = 0x5c5c60; light = 0xb8b8bc; }
-			else if (id == ZcItems.Iron) { s = IngotShape; dark = 0x7d7d82; light = 0xe4e4e8; }
-			else if (id == ZcItems.Diamond) { s = GemShape; dark = 0x1c8a86; light = 0x7ff5ee; }
-			else if (id == ZcItems.Gunpowder) { s = PowderShape; dark = 0x3a3a3c; light = 0x77777a; }
-			else if (id == ZcItems.Apple) { s = AppleShape; dark = 0x7a1410; light = 0xe0342a; }
-			else if (id == ZcItems.Bread) { s = BreadShape; dark = 0x6d4312; light = 0xc98f3c; }
-			for (int y = 0; y < N; y++)
-				for (int x = 0; x < N; x++)
-				{
-					char c = s[N - 1 - y][x];
-					Color32 p = new Color32(0, 0, 0, 0);
-					if (c == 'M') p = C(dark);
-					else if (c == 'm') p = C(light);
-					else if (c == 'd') p = Color32.Lerp(C(dark), C(light), 0.5f);
-					else if (c == 'w') p = Color32.Lerp(C(light), C(0xffffff), 0.55f);
-					else if (c == 'H') p = C(0x4f3517);
-					else if (c == 'h') p = C(0x8a6231);
-					else if (c == 'G') p = C(0x4c9a2a);
-					px[y * N + x] = p;
-				}
-		}
-		t.SetPixels32(px); t.Apply();
+		t.SetPixels32(IconPixels(id)); t.Apply();
 		icons[id] = t;
 		return t;
 	}
 
-	static readonly string[] HeartShape = { ".##.##.", "#######", "#######", "#######", ".#####.", "..###..", "...#..." };
-	static readonly string[] FoodShape = { "...###.", "..#####", "..#####", "..#####", ".#.###.", "##.....", "##....." };
+	// can = yıldız, açlık = kurabiye.  fill: 0 boş, 1 yarım, 2 dolu
+	public static Color32[] StatPixels(bool heart, int fill)
+	{
+		var p = new Pad();
+		for (int y = 0; y < N; y++)
+			for (int x = 0; x < N; x++)
+			{
+				float r = Dist(x, y, 15.5f, 15.5f);
+				bool inside = heart
+					? r <= 10f + 4f * Mathf.Cos(Mathf.Atan2(y - 15.5f, x - 15.5f) * 5f - Mathf.PI * 2.5f)
+					: r <= 13f && Dist(x, y, 28, 27) > 7f;
+				if (!inside) continue;
+				bool lit = fill == 2 || (fill == 1 && x < 16);
+				p.px[y * N + x] = Crayon(lit ? (heart ? 0xff5a6e : 0xd99a52) : 0x57506a, x, y, 3);
+			}
+		if (!heart && fill > 0) { p.Dot(0x5a3418, 10, 19, 2.2f); p.Dot(0x5a3418, 12, 9, 2.2f); if (fill == 2) { p.Dot(0x5a3418, 21, 13, 2.2f); p.Dot(0x5a3418, 17, 22, 1.8f); } }
+		p.Outline();
+		return p.px;
+	}
 
-	// fill: 0 boş, 1 yarım, 2 dolu
 	public static Texture2D StatIcon(bool heart, int fill)
 	{
 		int key = (heart ? 1000 : 1010) + fill;
 		Texture2D t;
 		if (icons.TryGetValue(key, out t) && t != null) return t;
-		t = NewTex(9, 9);
-		var px = new Color32[81];
-		string[] s = heart ? HeartShape : FoodShape;
-		for (int y = 0; y < 9; y++)
-			for (int x = 0; x < 9; x++)
-			{
-				bool inside = Bit(s, x - 1, 7 - y), near = false;
-				if (!inside) for (int dy = -1; dy <= 1; dy++) for (int dx = -1; dx <= 1; dx++) near |= Bit(s, x - 1 + dx, 7 - y + dy);
-				Color32 c = new Color32(0, 0, 0, 0);
-				if (near) c = C(0x101010);
-				if (inside)
-				{
-					bool lit = fill == 2 || (fill == 1 && (heart ? x < 5 : x >= 4));
-					c = lit ? C(heart ? 0xe02020 : 0xb5702c) : C(0x3a3a3a);
-					if (lit && x == 2 && y == 6 && heart) c = C(0xffb0b0);
-				}
-				px[y * 9 + x] = c;
-			}
-		t.SetPixels32(px); t.Apply();
+		t = NewTex(N, N);
+		t.SetPixels32(StatPixels(heart, fill)); t.Apply();
 		icons[key] = t;
 		return t;
 	}
-	static bool Bit(string[] s, int x, int y) { return x >= 0 && y >= 0 && x < 7 && y < 7 && s[y][x] == '#'; }
 
 	// Kırılma çatlakları (0-7)
 	public static Texture2D Crack(int stage)
@@ -388,9 +466,9 @@ public static class ZcArt
 				var r = new System.Random(5);
 				for (int line = 0; line < 9; line++)
 				{
-					float a = (float)(r.NextDouble() * Mathf.PI * 2f), x = 8f, y = 8f;
-					int len = (k + 1) * 10 / 8;
-					for (int i = 0; i < 10; i++)
+					float a = (float)(r.NextDouble() * Mathf.PI * 2f), x = N / 2, y = N / 2;
+					int len = (k + 1) * 20 / 8;
+					for (int i = 0; i < 20; i++)
 					{
 						a += (float)(r.NextDouble() - 0.5) * 1.3f;
 						x += Mathf.Cos(a); y += Mathf.Sin(a);
