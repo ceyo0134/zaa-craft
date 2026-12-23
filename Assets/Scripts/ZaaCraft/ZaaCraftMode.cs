@@ -23,6 +23,7 @@ public class ZaaCraftMode : MonoBehaviour
 	{
 		public GameObject go; public string label; public float hp, max; public Vector3 home;
 		public int loot, lootCount; public float respawn, flash; public SpriteRenderer[] sr;
+		public ZaaCraftMob mob; // Zaaa karakteri değil, sonradan doğan canavar
 	}
 
 	public GameControllerScript gc;
@@ -32,6 +33,14 @@ public class ZaaCraftMode : MonoBehaviour
 	public float hp = MaxHp, food = MaxFood;
 	public float mineProgress;
 	public bool TableNear { get; private set; }
+	public bool FurnaceNear { get; private set; }
+	public int xp;
+	public int Level { get { return xp / 10; } }
+	class Smelt { public ZcRecipe r; public float t; }
+	readonly List<Smelt> smelting = new List<Smelt>();
+	class Shot { public Transform t; public Vector3 v; public float life; public bool mine; public float dmg; }
+	readonly List<Shot> shots = new List<Shot>();
+	float mobT = 20f, bowCd;
 
 	ZaaCraftUI ui;
 	Camera cam;
@@ -169,7 +178,7 @@ public class ZaaCraftMode : MonoBehaviour
 		if (ZaaBossFight.Active)
 		{
 			// Boss savaşı kendi kurallarıyla oynanır
-			if (!bossSeen) { bossSeen = true; world.ClearBlocks(); ui.SetVisible(false); StopMining(); }
+			if (!bossSeen) { bossSeen = true; world.ClearBlocks(); ClearMobs(); ui.SetVisible(false); StopMining(); }
 			StepVertical(false);
 			return;
 		}
@@ -179,7 +188,7 @@ public class ZaaCraftMode : MonoBehaviour
 		if (!playing) { StopMining(); return; }
 
 		float dt = Time.deltaTime;
-		attackCd -= dt; placeCd -= dt; baldiCd -= dt;
+		attackCd -= dt; placeCd -= dt; baldiCd -= dt; bowCd -= dt;
 		StepVertical(ui.jump.held || Input.GetKey(KeyCode.J));
 		if (!ui.BagOpen)
 		{
@@ -189,12 +198,16 @@ public class ZaaCraftMode : MonoBehaviour
 		else StopMining();
 		StepHunger(dt);
 		StepNpcs(dt);
+		StepMobs(dt);
+		StepShots(dt);
+		StepSmelting(dt);
 
 		tableT -= dt;
 		if (tableT <= 0f)
 		{
 			tableT = 0.3f;
 			TableNear = world.Near(ZcItems.Table, player.transform.position, BS * 5f);
+			FurnaceNear = world.Near(ZcItems.Furnace, player.transform.position, BS * 5f);
 		}
 		if (gc.notebooks > lastNotebooks)
 		{
@@ -235,7 +248,7 @@ public class ZaaCraftMode : MonoBehaviour
 		if (vy <= 0f && ((f & CollisionFlags.Below) != 0 || y <= baseY + 0.001f))
 		{
 			float fall = (peakY - y) / BS;
-			if (!grounded && fall > 3.3f) Hurt(Mathf.Floor(fall - 3f));
+			if (!grounded && fall > 3.3f) Hurt(Mathf.Floor(fall - 3f), false);
 			grounded = true; vy = 0f; peakY = y;
 		}
 		else grounded = false;
@@ -285,7 +298,7 @@ public class ZaaCraftMode : MonoBehaviour
 		else t = mining;
 		if (t.hardness < 0f) { ui.Toast("Dış duvar kırılamaz", 1f); return; }
 		ZcItem held = inv.HeldItem;
-		mineProgress += dt / ZcItems.BreakTime(t.hardness, t.tool, held);
+		mineProgress += dt / ZcItems.BreakTime(t.hardness, t.tool, held, inv.Held.ench);
 		digSoundT -= dt;
 		if (digSoundT <= 0f) { digSoundT = 0.22f; sfx.PlayOneShot(sDig); }
 		if (mineProgress < 1f) return;
@@ -293,6 +306,7 @@ public class ZaaCraftMode : MonoBehaviour
 		bool rightTool = held != null && held.tool == t.tool;
 		mining = null; mineProgress = 0f;
 		exhaustion += 0.05f;
+		xp++;
 		sfx.PlayOneShot(sBreak);
 		if (t.kind == ZcTarget.Kind.Block)
 		{
@@ -316,6 +330,7 @@ public class ZaaCraftMode : MonoBehaviour
 			{
 				Give(ZcItems.Iron, 1);
 				if (Random.value < 0.35f) Give(ZcItems.Gunpowder, 1);
+				if (Random.value < 0.35f) Give(ZcItems.Wire, 3);
 			}
 			else Give(ZcItems.Planks, t.go.name == "Desk" ? 4 : 2);
 		}
@@ -340,6 +355,9 @@ public class ZaaCraftMode : MonoBehaviour
 		{
 			int id = world.IdAt(t.cell);
 			if (id == ZcItems.Table) { TableNear = true; ui.OpenBag(); return; }
+			if (id == ZcItems.Furnace) { FurnaceNear = true; ui.OpenBag(); ui.Toast("Fırın tarifleri listenin altında", 2f); return; }
+			if (id == ZcItems.Lever) { world.ToggleLever(t.cell); sfx.PlayOneShot(sPlace); return; }
+			if (id == ZcItems.EnchantTable) { Enchant(); return; }
 			if (id == ZcItems.Chest)
 			{
 				world.RemoveBlock(t.cell, true);
@@ -351,6 +369,23 @@ public class ZaaCraftMode : MonoBehaviour
 		}
 		ZcItem held = inv.HeldItem;
 		if (held == null) return;
+		if (held.armor > 0)
+		{
+			inv.EquipHeld();
+			sfx.PlayOneShot(sPlace);
+			ui.Toast(held.name + " giyildi (zırh " + inv.ArmorPoints + ")", 1.5f);
+			return;
+		}
+		if (held.id == ZcItems.Bow)
+		{
+			if (bowCd > 0f) return;
+			if (inv.Count(ZcItems.Arrow) < 1) { ui.Toast("Ok yok", 1f); return; }
+			bowCd = 0.8f;
+			inv.Remove(ZcItems.Arrow, 1);
+			Shoot(cam.transform.position + cam.transform.forward, cam.transform.forward * 75f, true, 8f + inv.Held.ench * 2f);
+			if (inv.WearHeld(1)) ToolBroke(held);
+			return;
+		}
 		if (held.food > 0)
 		{
 			if (food >= MaxFood && hp >= MaxHp) { ui.Toast("Tokum", 1f); return; }
@@ -367,7 +402,8 @@ public class ZaaCraftMode : MonoBehaviour
 		placeCd = 0.25f;
 		if (!has) return;
 		Vector3Int c = ZaaCraftWorld.CellOf(hit.point + hit.normal * 0.3f);
-		if (OverlapsPlayer(c)) return;
+		if (world.IdAt(c) != 0) c += Vector3Int.RoundToInt(hit.normal); // ince bloğun (tel, şalter) yanına/üstüne
+		if (inv.Held.id != ZcItems.Wire && OverlapsPlayer(c)) return;
 		Vector3 center = ZaaCraftWorld.CenterOf(c);
 		foreach (Npc n in npcs)
 		{
@@ -396,6 +432,12 @@ public class ZaaCraftMode : MonoBehaviour
 		foreach (Npc n in npcs)
 		{
 			if (!n.go.activeInHierarchy) continue;
+			if (n.mob != null)
+			{
+				float md;
+				if (n.mob.Box.IntersectRay(ray, out md) && md < bestD) { bestD = Mathf.Max(0f, md); best = n; }
+				continue;
+			}
 			foreach (SpriteRenderer s in n.sr)
 			{
 				if (s == null || !s.enabled || !s.gameObject.activeInHierarchy) continue;
@@ -413,11 +455,11 @@ public class ZaaCraftMode : MonoBehaviour
 	{
 		attackCd = 0.5f;
 		ZcItem held = inv.HeldItem;
-		float dmg = held != null ? held.damage : 1;
+		float dmg = (held != null ? held.damage : 1) + inv.Held.ench * 1.25f;
 		if (!grounded && vy < 0f) dmg *= 1.5f; // düşerken kritik vuruş
 		exhaustion += 0.1f;
 		if (held != null && inv.WearHeld(held.tool == ZcTool.Sword ? 1 : 2)) ToolBroke(held);
-		if (gc.spoopMode && n.go != gc.principal) player.ResetGuilt("bullying", 1f);
+		if (gc.spoopMode && n.mob == null && n.go != gc.principal) player.ResetGuilt("bullying", 1f);
 		DamageNpc(n, dmg, player.transform.position, 4f);
 	}
 
@@ -434,6 +476,8 @@ public class ZaaCraftMode : MonoBehaviour
 		ui.EnemyBar(n.label, Mathf.Clamp01(n.hp / n.max));
 		if (n.hp > 0f) return;
 
+		xp += n.mob != null ? 5 : 15;
+		if (n.mob != null) { KillMob(n); return; }
 		Give(n.loot, n.lootCount);
 		ui.Toast(n.label + " yenildi! +" + n.lootCount + " " + ZcItems.Get(n.loot).name, 3f);
 		RestoreTint(n);
@@ -455,6 +499,7 @@ public class ZaaCraftMode : MonoBehaviour
 	static void RestoreTint(Npc n)
 	{
 		n.flash = 0f;
+		if (n.mob != null) { n.mob.Tint(Color.white); return; }
 		foreach (SpriteRenderer s in n.sr) if (s != null) s.color = Color.white;
 	}
 
@@ -477,6 +522,7 @@ public class ZaaCraftMode : MonoBehaviour
 			{
 				n.flash -= dt;
 				if (n.flash <= 0f) RestoreTint(n);
+				else if (n.mob != null) n.mob.Tint(new Color(1f, 0.4f, 0.4f));
 				else foreach (SpriteRenderer s in n.sr) if (s != null) s.color = new Color(1f, 0.4f, 0.4f);
 			}
 			if (n.go.activeInHierarchy && n.go.GetComponent<BaldiScript>() != null) TryBaldiHit(n);
@@ -513,6 +559,155 @@ public class ZaaCraftMode : MonoBehaviour
 		return On ? target.position - origin : normal;
 	}
 
+	// ---------- Canavarlar ----------
+	void StepMobs(float dt)
+	{
+		mobT -= dt;
+		if (mobT <= 0f && gc.spoopMode)
+		{
+			mobT = 22f;
+			int alive = 0;
+			foreach (Npc n in npcs) if (n.mob != null) alive++;
+			if (alive < 4) SpawnMob();
+		}
+		for (int i = npcs.Count - 1; i >= 0; i--)
+		{
+			Npc n = npcs[i];
+			if (n.mob == null) continue;
+			if (n.go == null) { npcs.RemoveAt(i); continue; }
+			ZaaCraftMob.Act act = n.mob.Step(dt, player.transform.position, player.walkSpeed * 5f);
+			if (act == ZaaCraftMob.Act.Hit) Hurt(3f);
+			else if (act == ZaaCraftMob.Act.Shoot)
+			{
+				Vector3 from = n.go.transform.position + Vector3.up * 3.6f;
+				Shoot(from, (player.transform.position - from).normalized * 45f, false, 3f);
+			}
+			else if (act == ZaaCraftMob.Act.Explode)
+			{
+				Vector3 p = n.go.transform.position + Vector3.up * 1.5f;
+				npcs.RemoveAt(i);
+				Destroy(n.go);
+				world.ExplodeAt(p, BS * 1.8f);
+				break; // patlama listeden başka canavarları da silmiş olabilir
+			}
+		}
+	}
+
+	void SpawnMob()
+	{
+		NavMeshAgent like = gc.baldi != null ? gc.baldi.GetComponent<NavMeshAgent>() : null;
+		for (int tries = 0; tries < 20; tries++)
+		{
+			Vector2 r = Random.insideUnitCircle.normalized * Random.Range(35f, 75f);
+			NavMeshHit nh;
+			if (!NavMesh.SamplePosition(player.transform.position + new Vector3(r.x, -baseY, r.y), out nh, 6f, NavMesh.AllAreas)) continue;
+			// Oyuncunun gözünün önünde doğmasın
+			if (!Physics.Linecast(nh.position + Vector3.up * 3f, player.transform.position, 1, QueryTriggerInteraction.Ignore)) continue;
+			ZaaCraftMob m = ZaaCraftMob.Create((ZaaCraftMob.Kind)Random.Range(0, 3), nh.position, world.blockMat, like != null ? like.agentTypeID : 0);
+			m.transform.SetParent(transform, true);
+			npcs.Add(new Npc { go = m.gameObject, label = m.Label, hp = m.MaxHp, max = m.MaxHp, home = nh.position, sr = new SpriteRenderer[0], mob = m });
+			return;
+		}
+	}
+
+	void KillMob(Npc n)
+	{
+		world.Burst(n.go.transform.position + Vector3.up * 2f, n.mob.PieceId, 8, 9f);
+		if (n.mob.kind == ZaaCraftMob.Kind.Zombi) Give(ZcItems.Meat, Random.Range(1, 3));
+		else if (n.mob.kind == ZaaCraftMob.Kind.Iskelet) Give(ZcItems.Arrow, Random.Range(2, 6));
+		else Give(ZcItems.Gunpowder, Random.Range(1, 3));
+		npcs.Remove(n);
+		Destroy(n.go);
+	}
+
+	void ClearMobs()
+	{
+		for (int i = npcs.Count - 1; i >= 0; i--)
+			if (npcs[i].mob != null) { Destroy(npcs[i].go); npcs.RemoveAt(i); }
+		foreach (Shot s in shots) if (s.t != null) Destroy(s.t.gameObject);
+		shots.Clear();
+	}
+
+	// ---------- Oklar ----------
+	void Shoot(Vector3 from, Vector3 vel, bool mine, float dmg)
+	{
+		var go = new GameObject("ZcArrow");
+		go.transform.SetParent(transform, false);
+		go.transform.position = from;
+		go.transform.rotation = Quaternion.LookRotation(vel);
+		go.transform.localScale = new Vector3(0.12f, 0.12f, 1.4f);
+		go.AddComponent<MeshFilter>().sharedMesh = ZcArt.BlockMesh(ZcItems.Planks);
+		go.AddComponent<MeshRenderer>().sharedMaterial = world.blockMat;
+		shots.Add(new Shot { t = go.transform, v = vel, life = 3f, mine = mine, dmg = dmg });
+		sfx.PlayOneShot(sPlace);
+	}
+
+	void StepShots(float dt)
+	{
+		for (int i = shots.Count - 1; i >= 0; i--)
+		{
+			Shot s = shots[i];
+			s.life -= dt;
+			if (s.mine) s.v.y -= 12f * dt;
+			Vector3 p = s.t.position, step = s.v * dt;
+			float len = step.magnitude;
+			RaycastHit hit;
+			bool wall = world.Aim(new Ray(p, step), len, out hit);
+			if (wall) len = hit.distance;
+			bool done = wall || s.life <= 0f;
+			if (s.mine)
+			{
+				Npc n = FindNpc(new Ray(p, step), len);
+				if (n != null)
+				{
+					if (gc.spoopMode && n.mob == null && n.go != gc.principal) player.ResetGuilt("bullying", 1f);
+					DamageNpc(n, s.dmg, p, 2f);
+					done = true;
+				}
+			}
+			else
+			{
+				Vector3 d = player.transform.position + Vector3.down - p;
+				float along = Mathf.Clamp(Vector3.Dot(d, step.normalized), 0f, len);
+				if ((d - step.normalized * along).magnitude < 1.3f) { Hurt(s.dmg); done = true; }
+			}
+			if (done) { Destroy(s.t.gameObject); shots.RemoveAt(i); continue; }
+			s.t.position = p + step;
+			s.t.rotation = Quaternion.LookRotation(s.v);
+		}
+	}
+
+	// ---------- Fırın ve büyü ----------
+	public void StartSmelt(ZcRecipe r)
+	{
+		smelting.Add(new Smelt { r = r, t = 5f });
+		sfx.PlayOneShot(sFuse);
+	}
+
+	void StepSmelting(float dt)
+	{
+		if (smelting.Count == 0) return;
+		smelting[0].t -= dt; // fırın sırayla pişirir
+		if (smelting[0].t > 0f) return;
+		ZcRecipe r = smelting[0].r;
+		smelting.RemoveAt(0);
+		Give(r.result, r.count);
+		ui.Toast("Fırın: " + ZcItems.Get(r.result).name + " hazır", 2f);
+	}
+
+	void Enchant()
+	{
+		ZcItem it = inv.HeldItem;
+		if (it == null || it.durability <= 0) { ui.Toast("Büyülemek için eline alet, kılıç, yay veya zırh al", 2.5f); return; }
+		if (inv.Held.ench >= 3) { ui.Toast("Zaten en yüksek büyüde", 1.5f); return; }
+		int cost = 2 + inv.Held.ench * 2;
+		if (Level < cost) { ui.Toast(cost + " seviye gerekli (sende " + Level + ")", 2f); return; }
+		inv.EnchantHeld();
+		xp -= cost * 10;
+		sfx.PlayOneShot(sPop);
+		ui.Toast(it.name + " büyülendi: +" + inv.Held.ench, 2.5f);
+	}
+
 	void OnExplode(Vector3 p, float r)
 	{
 		sfx.PlayOneShot(sBoom);
@@ -528,9 +723,15 @@ public class ZaaCraftMode : MonoBehaviour
 	}
 
 	// ---------- Can ve açlık ----------
-	public void Hurt(float dmg)
+	public void Hurt(float dmg, bool armor = true)
 	{
 		if (dmg <= 0f || gc.debugMode || player.gameOver) return;
+		if (armor && inv.ArmorPoints > 0)
+		{
+			dmg = inv.Protect(dmg);
+			string broke = inv.WearArmor();
+			if (broke != null) { sfx.PlayOneShot(sSnap); ui.Toast(broke + " kırıldı!", 2f); }
+		}
 		hp -= dmg;
 		sfx.PlayOneShot(sHurt);
 		ui.HurtFlash();
@@ -557,7 +758,7 @@ public class ZaaCraftMode : MonoBehaviour
 		if (food <= 0f && hp > 2f)
 		{
 			starveT += dt;
-			if (starveT >= 4f) { starveT = 0f; Hurt(1f); }
+			if (starveT >= 4f) { starveT = 0f; Hurt(1f, false); }
 		}
 	}
 

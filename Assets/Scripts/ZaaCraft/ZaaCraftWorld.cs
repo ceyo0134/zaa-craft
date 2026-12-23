@@ -25,7 +25,7 @@ public class ZaaCraftWorld : MonoBehaviour
 	const int MaxBlocks = 600;
 	const int SolidMask = ~((1 << 5) | (1 << 8) | (1 << 9) | (1 << 11));
 
-	public class Block { public int id; public GameObject go; public NavMeshObstacle obstacle; public int hits; public float fuse; }
+	public class Block { public int id; public GameObject go; public NavMeshObstacle obstacle; public int hits; public float fuse; public bool on; }
 	public class Wall { public Transform t; public MeshFilter mf; public MeshCollider mc; public bool[] gone; }
 	class Debris { public Transform t; public Vector3 v; public float life; }
 
@@ -35,7 +35,7 @@ public class ZaaCraftWorld : MonoBehaviour
 	readonly Dictionary<Vector3Int, List<Wall>> wallsAt = new Dictionary<Vector3Int, List<Wall>>();
 	readonly List<Debris> debris = new List<Debris>();
 	readonly List<Vector3Int> fuses = new List<Vector3Int>();
-	Material blockMat;
+	public Material blockMat;
 	Camera cam;
 
 	public System.Action<Vector3, float> onExplode;   // merkez, yarıçap
@@ -85,7 +85,7 @@ public class ZaaCraftWorld : MonoBehaviour
 		{
 			Block b = blocks[cell];
 			ZcItem def = ZcItems.Get(b.id);
-			return new ZcTarget { kind = ZcTarget.Kind.Block, key = b.go, cell = cell, center = CenterOf(cell), size = Vector3.one * BS, hardness = def.hardness, tool = def.bestTool, go = b.go };
+			return new ZcTarget { kind = ZcTarget.Kind.Block, key = b.go, cell = cell, center = hit.collider.bounds.center, size = hit.collider.bounds.size, hardness = def.hardness, tool = def.bestTool, go = b.go };
 		}
 		Wall w;
 		if (walls.TryGetValue(hit.collider, out w))
@@ -116,6 +116,17 @@ public class ZaaCraftWorld : MonoBehaviour
 		go.transform.SetParent(transform, false);
 		go.transform.position = CenterOf(c);
 		go.transform.localScale = Vector3.one * BS;
+		bool thin = id == ZcItems.Wire || id == ZcItems.Lever;
+		if (id == ZcItems.Wire)
+		{
+			go.transform.localScale = new Vector3(BS, 0.12f, BS);
+			go.transform.position = CenterOf(c) - Vector3.up * (BS * 0.5f - 0.06f);
+		}
+		else if (id == ZcItems.Lever)
+		{
+			go.transform.localScale = new Vector3(0.45f, 1.4f, 0.45f);
+			go.transform.position = CenterOf(c) - Vector3.up * (BS * 0.5f - 0.7f);
+		}
 		go.AddComponent<MeshFilter>().sharedMesh = ZcArt.BlockMesh(id);
 		var r = go.AddComponent<MeshRenderer>();
 		r.sharedMaterial = blockMat;
@@ -123,7 +134,7 @@ public class ZaaCraftWorld : MonoBehaviour
 		r.receiveShadows = false;
 		var col = go.AddComponent<BoxCollider>();
 		var b = new Block { id = id, go = go };
-		if (c.y <= 1)
+		if (c.y <= 1 && !thin)
 		{
 			// Karakterler bloğun içinden geçmesin, etrafından dolaşsın
 			b.obstacle = go.AddComponent<NavMeshObstacle>();
@@ -134,6 +145,7 @@ public class ZaaCraftWorld : MonoBehaviour
 		}
 		blocks[c] = b;
 		byCollider[col] = c;
+		if (IsPowerPart(id)) UpdatePower();
 		return true;
 	}
 
@@ -146,6 +158,53 @@ public class ZaaCraftWorld : MonoBehaviour
 		blocks.Remove(c);
 		b.go.SetActive(false);
 		Destroy(b.go);
+		if (IsPowerPart(b.id)) UpdatePower();
+	}
+
+	// ---------- Kızıltaş: şalter -> tel (en çok 15 blok) -> lamba / TNT ----------
+	static readonly Vector3Int[] Sides = { new Vector3Int(1, 0, 0), new Vector3Int(-1, 0, 0), new Vector3Int(0, 1, 0), new Vector3Int(0, -1, 0), new Vector3Int(0, 0, 1), new Vector3Int(0, 0, -1) };
+	static bool IsPowerPart(int id) { return id == ZcItems.Wire || id == ZcItems.Lever || id == ZcItems.Lamp || id == ZcItems.Tnt; }
+
+	public void ToggleLever(Vector3Int c)
+	{
+		Block b;
+		if (!blocks.TryGetValue(c, out b) || b.id != ZcItems.Lever) return;
+		b.on = !b.on;
+		b.go.transform.rotation = Quaternion.Euler(b.on ? 35f : 0f, 0f, 0f);
+		UpdatePower();
+	}
+
+	void UpdatePower()
+	{
+		var power = new Dictionary<Vector3Int, int>();
+		var queue = new Queue<Vector3Int>();
+		foreach (var kv in blocks)
+			if (kv.Value.id == ZcItems.Lever && kv.Value.on) { power[kv.Key] = 16; queue.Enqueue(kv.Key); }
+		while (queue.Count > 0)
+		{
+			Vector3Int c = queue.Dequeue();
+			int p = power[c] - 1;
+			if (p <= 0) continue;
+			foreach (Vector3Int s in Sides)
+			{
+				Block b;
+				if (power.ContainsKey(c + s) || !blocks.TryGetValue(c + s, out b) || !IsPowerPart(b.id)) continue;
+				power[c + s] = p;
+				if (b.id == ZcItems.Wire) queue.Enqueue(c + s); // yalnız tel akımı ileri taşır
+			}
+		}
+		foreach (var kv in blocks)
+		{
+			Block b = kv.Value;
+			bool on = power.ContainsKey(kv.Key);
+			if (b.id == ZcItems.Tnt) { if (on) Ignite(kv.Key, 4f); }
+			else if ((b.id == ZcItems.Wire || b.id == ZcItems.Lamp) && b.on != on)
+			{
+				b.on = on;
+				int look = on ? (b.id == ZcItems.Wire ? ZcArt.WireOn : ZcArt.LampOn) : b.id;
+				b.go.GetComponent<MeshFilter>().sharedMesh = ZcArt.BlockMesh(look);
+			}
+		}
 	}
 
 	public void ClearBlocks()
@@ -262,12 +321,16 @@ public class ZaaCraftWorld : MonoBehaviour
 
 	void Explode(Vector3Int c)
 	{
-		Vector3 p = CenterOf(c);
-		const float r = BS * 2.6f;
 		RemoveBlock(c, false);
+		ExplodeAt(CenterOf(c), BS * 2.6f);
+	}
+
+	public void ExplodeAt(Vector3 p, float r)
+	{
 		foreach (var k in new List<Vector3Int>(blocks.Keys))
 		{
 			if ((CenterOf(k) - p).magnitude > r) continue;
+			if (!blocks.ContainsKey(k)) continue;
 			if (blocks[k].id == ZcItems.Tnt) Ignite(k, 0.3f);
 			else RemoveBlock(k, true);
 		}

@@ -5,12 +5,15 @@ using UnityEngine;
 public static class ZcArt
 {
 	const int N = 16;
-	const int Cols = 16;     // atlas: 16 sütun
+	const int Cols = 32;     // atlas: 32 sütun
 	const int Rows = 4;      // 4 parlaklık satırı (üst, z yanı, x yanı, alt)
 	static readonly float[] Shade = { 1f, 0.82f, 0.68f, 0.55f };
 
 	// Atlas kareleri
 	const int TCobble = 0, TPlanks = 1, TLog = 2, TLogTop = 3, TTable = 4, TTableTop = 5, TTnt = 6, TTntTop = 7, TChest = 8, TChestTop = 9, TIron = 10, TDiamond = 11, TDirt = 12;
+	const int TFurnace = 13, TFurnaceTop = 14, TEnch = 15, TEnchTop = 16, TLamp = 17, TLampOn = 18, TWire = 19, TWireOn = 20, TLever = 21, TStone = 22, TZSkin = 23, TZCloth = 24, TZFace = 25, TBone = 26, TBoneFace = 27, TPatlakFace = 28;
+	// Sadece görüntü için kullanılan numaralar
+	public const int LampOn = 100, WireOn = 101, ZSkin = 110, ZCloth = 111, ZHead = 112, Bone = 113, BoneHead = 114, PatlakBody = 115;
 
 	static Texture2D atlas;
 	static readonly Dictionary<int, Texture2D> icons = new Dictionary<int, Texture2D>();
@@ -95,6 +98,45 @@ public static class ZcArt
 			case TDiamond:
 				if (edge == 0) return Mul(C(0x2f9d98), n);
 				return Mul((x + y) % 6 == 0 ? C(0xc8fffb) : C(0x62dcd4), 0.92f + Rnd(x, y, 3) * 0.12f);
+			case TFurnace:
+				if (edge == 0) return Mul(C(0x4c4c50), n);
+				if (x >= 4 && x <= 11 && y >= 2 && y <= 7) return y <= 4 ? Mul(C(0xf08a24), 0.8f + Rnd(x, y, 9) * 0.5f) : C(0x1c1c1e);
+				return Mul(C(0x86868a), n);
+			case TFurnaceTop:
+				return Mul(edge == 0 ? C(0x4c4c50) : C(0x7a7a7e), n);
+			case TEnch:
+				if (y >= 12) return Mul(C(0x9c2440), n);
+				return Mul((x + y * 2) % 7 == 0 ? C(0x7a4fd0) : C(0x2a2140), n);
+			case TEnchTop:
+			{
+				int m = Mathf.Abs(x * 2 - 15) + Mathf.Abs(y * 2 - 15);
+				if (m < 7) return Mul(C(0x7ff5ee), n);
+				if (m < 11) return Mul(C(0x7a4fd0), n);
+				return Mul(edge == 0 ? C(0x5c1428) : C(0x9c2440), n);
+			}
+			case TLamp:
+			case TLampOn:
+				if (edge == 0 || x == 7 || y == 7) return Mul(C(0x4a3020), n);
+				return tile == TLamp ? Mul(C(0x7d5230), n) : Mul(C(0xffd873), 0.95f + Rnd(x, y, 3) * 0.1f);
+			case TWire: return Mul(C(0x5e1010), n);
+			case TWireOn: return Mul(C(0xff3020), n);
+			case TLever: return Mul(y > 11 ? C(0xc83020) : C(0x7a5830), n);
+			case TStone: return Mul(C(0x9a9a9e), 0.94f + Rnd(x / 2, y, 7) * 0.12f);
+			case TZSkin: return Mul(C(0x6f9a62), n);
+			case TZCloth: return Mul(x % 5 == 0 ? C(0x4d3b6b) : C(0x6a5290), n);
+			case TZFace:
+				if ((y == 8 || y == 9) && (x == 3 || x == 4 || x == 11 || x == 12)) return C(0xf4e04a);
+				if (y >= 3 && y <= 4 && x >= 4 && x <= 11) return x % 2 == 0 ? C(0xe8e4da) : C(0x2a1a1a);
+				return y > 12 ? Mul(C(0x33402c), n) : Mul(C(0x6f9a62), n);
+			case TBone: return Mul(y % 4 == 0 ? C(0x8c8a80) : C(0xdcd9cc), n);
+			case TBoneFace:
+				if (y >= 7 && y <= 10 && ((x >= 2 && x <= 5) || (x >= 10 && x <= 13))) return C(0x1c1c20);
+				if (y == 3 && x >= 3 && x <= 12) return C(0x4a4844);
+				return Mul(C(0xdcd9cc), n);
+			case TPatlakFace:
+				if (y >= 9 && y <= 11 && ((x >= 3 && x <= 5) || (x >= 10 && x <= 12))) return C(0xffffff);
+				if (y >= 4 && y <= 6 && x >= 4 && x <= 11) return (x + y) % 2 == 0 ? C(0x202020) : C(0xf0c030);
+				return Mul(x % 4 == 3 ? C(0x9c2a20) : C(0xd4422f), n);
 			default:
 				return Mul(C(0x86603f), 0.8f + Rnd(x, y, 6) * 0.4f);
 		}
@@ -112,6 +154,20 @@ public static class ZcArt
 			case ZcItems.Chest: side = TChest; top = TChestTop; break;
 			case ZcItems.IronBlock: side = top = TIron; break;
 			case ZcItems.DiamondBlock: side = top = TDiamond; break;
+			case ZcItems.Furnace: side = TFurnace; top = TFurnaceTop; break;
+			case ZcItems.EnchantTable: side = TEnch; top = TEnchTop; break;
+			case ZcItems.Lamp: side = top = TLamp; break;
+			case LampOn: side = top = TLampOn; break;
+			case ZcItems.Wire: side = top = TWire; break;
+			case WireOn: side = top = TWireOn; break;
+			case ZcItems.Lever: side = top = TLever; break;
+			case ZcItems.Stone: side = top = TStone; break;
+			case ZSkin: side = top = TZSkin; break;
+			case ZCloth: side = top = TZCloth; break;
+			case ZHead: side = TZFace; top = TZSkin; break;
+			case Bone: side = top = TBone; break;
+			case BoneHead: side = TBoneFace; top = TBone; break;
+			case PatlakBody: side = TPatlakFace; top = TTntTop; break;
 			default: side = top = TDirt; break;
 		}
 	}
@@ -200,6 +256,28 @@ public static class ZcArt
 		"................", "................", "..........MMMM..", "........MMmmmmM.", ".......MmmwmmmM.", "......MmmmmwmmM.", ".....MmwmmmmmdM.", "....MmmmwmmmdM..",
 		"...MmmmmmmmdM...", "..MmwmmmmmdM....", "..MmmwmmmdM.....", "..MmmmmmdM......", "..MdmmddM.......", "...MMMMM........", "................", "................" };
 
+	static readonly string[] HelmetShape = {
+		"................", "................", "................", "....MMMMMMMM....", "...MwwmmmmmmM...", "..MwmmmmmmmmdM..", "..MmmmmmmmmmdM..", "..MmmmmmmmmmdM..",
+		"..MmmMMMMMMmdM..", "..MmmM....MmdM..", "..MmmM....MmdM..", "..MMMM....MMMM..", "................", "................", "................", "................" };
+	static readonly string[] ChestShape = {
+		"................", "..MMMM....MMMM..", ".MwmmmM..MmmmdM.", ".MmmmmmMMmmmmdM.", ".MmmmmmmmmmmmdM.", ".MMMmmmmmmmmMMM.", "...MwmmmmmmdM...", "...MmmmmmmmdM...",
+		"...MmmmmmmmdM...", "...MmmmmmmmdM...", "...MmmmmmmmdM...", "...MmmmmmmmdM...", "...MmmmmmmddM...", "...MMMMMMMMMM...", "................", "................" };
+	static readonly string[] LegsShape = {
+		"................", "...MMMMMMMMMM...", "...MwmmmmmmdM...", "...MmmmmmmmdM...", "...MmmmmmmmdM...", "...MmmmMMmmdM...", "...MmmM..MmdM...", "...MmmM..MmdM...",
+		"...MmmM..MmdM...", "...MmmM..MmdM...", "...MmmM..MmdM...", "...MmmM..MmdM...", "...MmmM..MmdM...", "...MMMM..MMMM...", "................", "................" };
+	static readonly string[] BootsShape = {
+		"................", "................", "................", "................", "...MMMM..MMMM...", "...MwmM..MmdM...", "...MmmM..MmdM...", "...MmmM..MmdM...",
+		"...MmmM..MmdM...", ".MMMmmM..MmmMMM.", ".MwmmmM..MmmmdM.", ".MmmmmM..MmmmdM.", ".MMMMMM..MMMMMM.", "................", "................", "................" };
+	static readonly string[] BowShape = {
+		"................", ".....HHHHHH.....", "...HHhhhhww.....", "..Hhh....w......", ".Hh.....w.......", ".Hh....w........", "Hh....w.........", "Hh...w..........",
+		"Hh..w...........", "Hh.w............", ".Hw.............", ".Hw.............", "..w.............", "................", "................", "................" };
+	static readonly string[] ArrowShape = {
+		"................", "............MMM.", "...........MmmM.", "...........HmmM.", "..........HhMM..", ".........Hh.....", "........Hh......", ".......Hh.......",
+		"......Hh........", ".....Hh.........", "...wHh..........", "..wwh...........", "..wwww..........", "...ww...........", "................", "................" };
+	static readonly string[] MeatShape = {
+		"................", "................", "................", ".......MMMMM....", ".....MMmmmmmM...", "....MmmwwmmmmM..", "...MmmwmmmmmmM..", "...MmmmmmmmmdM..",
+		"...MmmmmmmmddM..", "....MmmmmmddM...", "...wwMMmmddM....", "..wwwwwMMMM.....", "..wwww..........", "...ww...........", "................", "................" };
+
 	static readonly int[] TierDark = { 0x6b4a22, 0x5c5c60, 0x8f8f94, 0x1f8d88 };
 	static readonly int[] TierLight = { 0xb98a50, 0x9b9ba0, 0xeeeeee, 0x5fe8df };
 
@@ -228,6 +306,17 @@ public static class ZcArt
 				dark = TierDark[tier]; light = TierLight[tier];
 				s = def.tool == ZcTool.Pickaxe ? PickShape : def.tool == ZcTool.Axe ? AxeShape : SwordShape;
 			}
+			else if (def != null && def.armor > 0)
+			{
+				int tier = (id - ZcItems.ArmorBase) / 4 + 2;
+				dark = TierDark[tier]; light = TierLight[tier];
+				s = def.piece == 0 ? HelmetShape : def.piece == 1 ? ChestShape : def.piece == 2 ? LegsShape : BootsShape;
+			}
+			else if (id == ZcItems.Coal) { s = PowderShape; dark = 0x101012; light = 0x38383c; }
+			else if (id == ZcItems.Meat) { s = MeatShape; dark = 0x8c2030; light = 0xe86a78; }
+			else if (id == ZcItems.CookedMeat) { s = MeatShape; dark = 0x5a2c10; light = 0xb0662c; }
+			else if (id == ZcItems.Bow) { s = BowShape; dark = 0xb0b0b0; light = 0xf0f0f0; }
+			else if (id == ZcItems.Arrow) { s = ArrowShape; dark = 0x5c5c60; light = 0xb8b8bc; }
 			else if (id == ZcItems.Iron) { s = IngotShape; dark = 0x7d7d82; light = 0xe4e4e8; }
 			else if (id == ZcItems.Diamond) { s = GemShape; dark = 0x1c8a86; light = 0x7ff5ee; }
 			else if (id == ZcItems.Gunpowder) { s = PowderShape; dark = 0x3a3a3c; light = 0x77777a; }

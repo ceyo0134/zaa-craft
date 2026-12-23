@@ -35,11 +35,13 @@ public class ZaaCraftUI : MonoBehaviour
 	GameObject root, bag;
 	readonly SlotView[] bar = new SlotView[ZcInventory.HotbarSize];
 	readonly SlotView[] grid = new SlotView[ZcInventory.Size];
+	readonly SlotView[] armor = new SlotView[4];
+	Text stats; string lastStats;
 	readonly RawImage[] hearts = new RawImage[10], foods = new RawImage[10];
 	readonly List<RecipeView> recipes = new List<RecipeView>();
 	RawImage held; Image flash, progress, enemyFill; GameObject progressBg, enemy; Text toast, itemName, enemyName, bagTitle;
 	int moveFrom = -1, lastHp = -1, lastFood = -1, lastSelected = -1, lastHeldId = -1;
-	bool lastTable;
+	bool lastTable, lastFurnace;
 	float toastT, nameT, flashT, enemyT, swing;
 
 	public void Build(ZaaCraftMode m)
@@ -88,6 +90,8 @@ public class ZaaCraftUI : MonoBehaviour
 			hearts[i] = Raw(rt, "Heart", bottom, new Vector2(-135f + i * 10f, 37f), new Vector2(10f, 10f));
 			foods[i] = Raw(rt, "Food", bottom, new Vector2(91f - i * 10f, 37f), new Vector2(10f, 10f));
 		}
+		stats = Label(rt, "", bottom, new Vector2(-17f, 37f), new Vector2(44f, 12f), 7);
+		stats.color = new Color(0.6f, 1f, 0.4f);
 		itemName = Label(rt, "", bottom, new Vector2(-20f, 50f), new Vector2(200f, 14f), 10);
 
 		progressBg = Panel(rt, "Progress", mid, mid, new Vector2(0f, -16f), new Vector2(52f, 5f), new Color(0f, 0f, 0f, 0.6f), false).gameObject;
@@ -110,8 +114,13 @@ public class ZaaCraftUI : MonoBehaviour
 		bag = dim.gameObject;
 		Image box = Panel(dim.transform, "Box", mid, mid, Vector2.zero, new Vector2(590f, 250f), new Color(0.2f, 0.2f, 0.22f, 0.97f), true);
 		Transform b = box.transform;
-		bagTitle = Label(b, "ÇANTA", mid, new Vector2(-148f, 110f), new Vector2(280f, 18f), 12);
-		Label(b, "Taşımak için eşyaya, sonra gideceği yere dokun", mid, new Vector2(-148f, 93f), new Vector2(280f, 14f), 9);
+		bagTitle = Label(b, "ÇANTA", mid, new Vector2(-200f, 110f), new Vector2(180f, 18f), 12);
+		Label(b, "Eşyaya, sonra yeni yerine dokun", mid, new Vector2(-200f, 93f), new Vector2(180f, 14f), 8);
+		for (int i = 0; i < 4; i++)
+		{
+			int k = i;
+			armor[i] = MakeSlot(b, mid, new Vector2(-96f + i * 26f, 102f), 26f, delegate { if (!mode.inv.TakeOff(k) && !mode.inv.armor[k].Empty) Toast("Çantada yer yok", 1.5f); });
+		}
 		for (int i = 0; i < ZcInventory.Size; i++)
 		{
 			int k = i;
@@ -169,9 +178,15 @@ public class ZaaCraftUI : MonoBehaviour
 	void Craft(ZcRecipe r)
 	{
 		moveFrom = -1;
-		if (mode.inv.Craft(r, mode.TableNear)) Toast(ZcItems.Get(r.result).name + " yapıldı!", 1.5f);
-		else if (r.table && !mode.TableNear) Toast("Önce yakınına Çalışma Masası koy", 2f);
-		else Toast(mode.inv.CanCraft(r, mode.TableNear) ? "Çantada yer yok" : "Malzeme yetmiyor", 1.5f);
+		bool t = mode.TableNear, f = mode.FurnaceNear;
+		if (mode.inv.Craft(r, t, f))
+		{
+			if (r.station == 2) { mode.StartSmelt(r); Toast("Fırına kondu: " + ZcItems.Get(r.result).name, 1.5f); }
+			else Toast(ZcItems.Get(r.result).name + " yapıldı!", 1.5f);
+		}
+		else if (r.station == 2 && !f) Toast("Önce yakınına Fırın koy", 2f);
+		else if (r.station == 1 && !t) Toast("Önce yakınına Çalışma Masası koy", 2f);
+		else Toast(mode.inv.CanCraft(r, t, f) ? "Çantada yer yok" : "Malzeme yetmiyor", 1.5f);
 	}
 
 	// ---------- Güncelleme ----------
@@ -203,6 +218,9 @@ public class ZaaCraftUI : MonoBehaviour
 		held.rectTransform.anchoredPosition = new Vector2(10f - a * 14f, 78f + a * 10f);
 		held.rectTransform.localRotation = Quaternion.Euler(0f, 0f, a * 40f);
 
+		string st = "Sv " + mode.Level + (mode.inv.ArmorPoints > 0 ? "\nZırh " + mode.inv.ArmorPoints : "");
+		if (st != lastStats) { lastStats = st; stats.text = st; }
+
 		int h = Mathf.CeilToInt(mode.hp), f = Mathf.CeilToInt(mode.food);
 		if (h != lastHp || f != lastFood)
 		{
@@ -213,14 +231,14 @@ public class ZaaCraftUI : MonoBehaviour
 				foods[i].texture = ZcArt.StatIcon(false, Mathf.Clamp(f - i * 2, 0, 2));
 			}
 		}
-		if (mode.inv.dirty || (BagOpen && lastTable != mode.TableNear)) Refresh();
+		if (mode.inv.dirty || (BagOpen && (lastTable != mode.TableNear || lastFurnace != mode.FurnaceNear))) Refresh();
 	}
 
 	void Refresh()
 	{
 		ZcInventory inv = mode.inv;
 		inv.dirty = false;
-		lastTable = mode.TableNear;
+		lastTable = mode.TableNear; lastFurnace = mode.FurnaceNear;
 		for (int i = 0; i < bar.Length; i++) Show(bar[i], inv.slots[i], i == inv.selected);
 		ZcItem it = inv.HeldItem;
 		held.enabled = it != null;
@@ -229,9 +247,10 @@ public class ZaaCraftUI : MonoBehaviour
 		if (inv.selected != lastSelected || heldId != lastHeldId)
 		{
 			lastSelected = inv.selected; lastHeldId = heldId;
-			itemName.text = it != null ? it.name : ""; nameT = 2f;
+			itemName.text = it != null ? it.name + (inv.Held.ench > 0 ? " +" + inv.Held.ench : "") : ""; nameT = 2f;
 		}
 		if (!BagOpen) return;
+		for (int i = 0; i < 4; i++) Show(armor[i], inv.armor[i], false);
 		for (int i = 0; i < grid.Length; i++) Show(grid[i], inv.slots[i], i == moveFrom);
 		bagTitle.text = moveFrom >= 0 ? ZcItems.Get(inv.slots[moveFrom].id).name : "ÇANTA";
 		foreach (RecipeView v in recipes)
@@ -239,9 +258,10 @@ public class ZaaCraftUI : MonoBehaviour
 			string s = "";
 			for (int i = 0; i < v.r.need.Length; i += 2)
 				s += (i > 0 ? "  +  " : "") + ZcItems.Get(v.r.need[i]).name + " " + inv.Count(v.r.need[i]) + "/" + v.r.need[i + 1];
-			if (v.r.table && !mode.TableNear) s += "   (masa gerekli)";
+			if (v.r.station == 1 && !mode.TableNear) s += "   (masa gerekli)";
+			if (v.r.station == 2) s += mode.FurnaceNear ? "   (fırında)" : "   (fırın gerekli)";
 			v.need.text = s;
-			v.group.alpha = inv.CanCraft(v.r, mode.TableNear) ? 1f : 0.45f;
+			v.group.alpha = inv.CanCraft(v.r, mode.TableNear, mode.FurnaceNear) ? 1f : 0.45f;
 		}
 	}
 
