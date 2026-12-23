@@ -38,6 +38,7 @@ public class CameraScript : MonoBehaviour
 		{
 			transform.position = player.transform.position + offset; //Teleport to the player, then move based on the offset vector
 			transform.rotation = player.transform.rotation * Quaternion.Euler(ZaaCraftMode.Pitch, (float)lookBehind, 0f); //Rotate based on player direction + lookbehind
+			transform.position += ZaaCraftMode.Bob(transform);
 		}
 		else if (ps.gameOver)
 		{

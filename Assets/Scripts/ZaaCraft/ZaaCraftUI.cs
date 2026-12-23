@@ -40,6 +40,7 @@ public class ZaaCraftUI : MonoBehaviour
 	readonly RawImage[] hearts = new RawImage[10], foods = new RawImage[10];
 	readonly List<RecipeView> recipes = new List<RecipeView>();
 	RawImage held; Image flash, progress, enemyFill; GameObject progressBg, enemy; Text toast, itemName, enemyName, bagTitle;
+	GameObject creativeView; Text modeText;
 	int moveFrom = -1, lastHp = -1, lastFood = -1, lastSelected = -1, lastHeldId = -1;
 	bool lastTable, lastFurnace;
 	float toastT, nameT, flashT, enemyT, swing;
@@ -162,7 +163,37 @@ public class ZaaCraftUI : MonoBehaviour
 			need.alignment = TextAnchor.MiddleLeft;
 			recipes.Add(new RecipeView { r = r, group = row.gameObject.AddComponent<CanvasGroup>(), need = need });
 		}
+		BuildCreative(b);
+		TextButton(b, "", mid, new Vector2(-137f, -98f), new Vector2(62f, 24f), 8, delegate { moveFrom = -1; mode.ToggleGameMode(); });
+		modeText = b.GetChild(b.childCount - 1).GetComponentInChildren<Text>();
 		bag.SetActive(false);
+	}
+
+	// Yaratıcı modda tariflerin yerine bütün eşyalar
+	void BuildCreative(Transform b)
+	{
+		Vector2 mid = new Vector2(0.5f, 0.5f), topMid = new Vector2(0.5f, 1f);
+		Image view = Panel(b, "Creative", mid, mid, new Vector2(145f, 0f), new Vector2(285f, 236f), new Color(0.12f, 0.1f, 0.18f, 1f), true);
+		creativeView = view.gameObject;
+		view.gameObject.AddComponent<RectMask2D>();
+		var content = new GameObject("Content", typeof(RectTransform)).GetComponent<RectTransform>();
+		content.SetParent(view.transform, false);
+		content.anchorMin = new Vector2(0f, 1f); content.anchorMax = new Vector2(1f, 1f); content.pivot = new Vector2(0.5f, 1f);
+		content.anchoredPosition = Vector2.zero;
+		const int cols = 8;
+		int n = 0;
+		for (int id = 1; id < 100; id++)
+		{
+			if (ZcItems.Get(id) == null) continue;
+			int item = id;
+			SlotView v = MakeSlot(content, topMid, new Vector2((n % cols - (cols - 1) * 0.5f) * 34f, -18f - (n / cols) * 34f), 34f, delegate { mode.TakeCreative(item); });
+			v.icon.texture = ZcArt.Icon(id);
+			v.wear.enabled = false;
+			n++;
+		}
+		content.sizeDelta = new Vector2(0f, ((n + cols - 1) / cols) * 34f + 4f);
+		var sr = view.gameObject.AddComponent<ScrollRect>();
+		sr.content = content; sr.viewport = view.rectTransform; sr.horizontal = false; sr.movementType = ScrollRect.MovementType.Clamped;
 	}
 
 	public void OpenBag() { bag.SetActive(true); moveFrom = -1; mode.inv.dirty = true; }
@@ -250,6 +281,8 @@ public class ZaaCraftUI : MonoBehaviour
 			itemName.text = it != null ? it.name + (inv.Held.ench > 0 ? " +" + inv.Held.ench : "") : ""; nameT = 2f;
 		}
 		if (!BagOpen) return;
+		creativeView.SetActive(ZaaCraftMode.Creative);
+		modeText.text = ZaaCraftMode.Creative ? "YARATICI" : "HAYATTA\nKALMA";
 		for (int i = 0; i < 4; i++) Show(armor[i], inv.armor[i], false);
 		for (int i = 0; i < grid.Length; i++) Show(grid[i], inv.slots[i], i == moveFrom);
 		bagTitle.text = moveFrom >= 0 ? ZcItems.Get(inv.slots[moveFrom].id).name : "ÇANTA";

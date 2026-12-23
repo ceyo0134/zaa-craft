@@ -10,6 +10,48 @@ public class ZaaCraftMode : MonoBehaviour
 {
 	public static ZaaCraftMode Instance;
 	public static bool On { get { return Instance != null && Instance.ready; } }
+	// Oyun modu: 0 hayatta kalma, 1 yaratıcı
+	public static bool Creative
+	{
+		get { return PlayerPrefs.GetInt("ZcCreative", 0) == 1; }
+		set { PlayerPrefs.SetInt("ZcCreative", value ? 1 : 0); PlayerPrefs.Save(); }
+	}
+	public void ToggleGameMode()
+	{
+		Creative = !Creative;
+		StopMining();
+		if (Creative) { hp = MaxHp; food = MaxFood; }
+		inv.dirty = true;
+		ui.Toast(Creative ? "Yaratıcı mod" : "Hayatta kalma modu", 2f);
+	}
+	// yaratıcı envanterden seçili kutuya alır
+	public void TakeCreative(int id)
+	{
+		inv.slots[inv.selected] = new ZcStack(id, ZcItems.Get(id).maxStack);
+		inv.dirty = true;
+		sfx.PlayOneShot(sPop);
+	}
+	const float Fov = 70f;
+	float baseFov, bobPhase, bobAmount;
+	Vector3 lastPos;
+	// yürürken kafa sallanması
+	public static Vector3 Bob(Transform view)
+	{
+		if (!On || ZaaBossFight.Active) return Vector3.zero;
+		float a = Instance.bobAmount * BS, p = Instance.bobPhase;
+		return view.right * (Mathf.Sin(p) * a * 0.04f) + Vector3.up * (-Mathf.Abs(Mathf.Cos(p)) * a * 0.06f);
+	}
+	void StepCamera(float dt)
+	{
+		Vector3 move = player.transform.position - lastPos; move.y = 0f;
+		lastPos = player.transform.position;
+		float speed = dt > 0f ? move.magnitude / dt / BS : 0f;   // blok / saniye
+		if (speed > 40f) speed = 0f;                              // ışınlanma
+		bobAmount = Mathf.Lerp(bobAmount, grounded ? Mathf.Clamp01(speed / 4f) : 0f, 10f * dt);
+		if (grounded) bobPhase += Mathf.Min(speed, 7f) * dt * 1.9f;
+		float want = Fov * (speed > 6.5f ? 1.15f : 1f);           // koşarken genişler
+		cam.fieldOfView = Mathf.Lerp(cam.fieldOfView, want, 8f * dt);
+	}
 	public static float Pitch { get { return On && !ZaaBossFight.Active ? Instance.pitch : 0f; } }
 
 	const float BS = ZaaCraftWorld.BS;
@@ -65,6 +107,7 @@ public class ZaaCraftMode : MonoBehaviour
 
 	static void OnSceneLoaded(Scene s, LoadSceneMode m)
 	{
+		if (s.name == "MainMenu") { new GameObject("ZaaCraftMenu").AddComponent<ZaaCraftMenu>(); return; }
 		if (Instance != null) return;
 		if (s.name != "School" && s.name != "School2" && s.name != "SchoolBlur") return;
 		new GameObject("ZaaCraft").AddComponent<ZaaCraftMode>();
@@ -82,6 +125,9 @@ public class ZaaCraftMode : MonoBehaviour
 		baseY = player.transform.position.y;
 		peakY = baseY;
 		SetupBody();
+		baseFov = cam.fieldOfView;
+		cam.fieldOfView = Fov;
+		lastPos = player.transform.position;
 
 		world = gameObject.AddComponent<ZaaCraftWorld>();
 		world.Init(cam);
@@ -178,7 +224,7 @@ public class ZaaCraftMode : MonoBehaviour
 		if (ZaaBossFight.Active)
 		{
 			// Boss savaşı kendi kurallarıyla oynanır
-			if (!bossSeen) { bossSeen = true; world.ClearBlocks(); ClearMobs(); ui.SetVisible(false); StopMining(); }
+			if (!bossSeen) { bossSeen = true; world.ClearBlocks(); ClearMobs(); ui.SetVisible(false); StopMining(); cam.fieldOfView = baseFov; }
 			StepVertical(false);
 			return;
 		}
@@ -190,9 +236,10 @@ public class ZaaCraftMode : MonoBehaviour
 		float dt = Time.deltaTime;
 		attackCd -= dt; placeCd -= dt; baldiCd -= dt; bowCd -= dt;
 		StepVertical(ui.jump.held || Input.GetKey(KeyCode.J));
+		StepCamera(dt);
 		if (!ui.BagOpen)
 		{
-			pitch = Mathf.Clamp(pitch - ControlFreak2.CF2Input.GetAxis("Mouse Y") * player.mouseSensitivity, -80f, 80f);
+			pitch = Mathf.Clamp(pitch - ControlFreak2.CF2Input.GetAxis("Mouse Y") * player.mouseSensitivity, -90f, 90f);
 			StepHands(dt);
 		}
 		else StopMining();
@@ -222,7 +269,7 @@ public class ZaaCraftMode : MonoBehaviour
 	{
 		if (!ready || Time.timeScale == 0f) return;
 		player.AddLook(delta.x / Screen.width * 200f);
-		pitch = Mathf.Clamp(pitch - delta.y / Screen.height * 90f, -80f, 80f);
+		pitch = Mathf.Clamp(pitch - delta.y / Screen.height * 90f, -90f, 90f);
 	}
 
 	// ---------- Zıplama ve yer çekimi ----------
@@ -301,6 +348,11 @@ public class ZaaCraftMode : MonoBehaviour
 		mineProgress += dt / ZcItems.BreakTime(t.hardness, t.tool, held, inv.Held.ench);
 		digSoundT -= dt;
 		if (digSoundT <= 0f) { digSoundT = 0.22f; sfx.PlayOneShot(sDig); }
+		if (Creative)
+		{
+			if (attackCd > 0f) { mineProgress = 0f; return; }
+			attackCd = 0.25f; mineProgress = 1f;
+		}
 		if (mineProgress < 1f) return;
 
 		bool rightTool = held != null && held.tool == t.tool;
@@ -334,7 +386,7 @@ public class ZaaCraftMode : MonoBehaviour
 			}
 			else Give(ZcItems.Planks, t.go.name == "Desk" ? 4 : 2);
 		}
-		if (held != null && inv.WearHeld(1)) ToolBroke(held);
+		if (!Creative && held != null && inv.WearHeld(1)) ToolBroke(held);
 	}
 
 	void ToolBroke(ZcItem it) { sfx.PlayOneShot(sSnap); ui.Toast(it.name + " kırıldı!", 2f); }
@@ -412,7 +464,7 @@ public class ZaaCraftMode : MonoBehaviour
 			if (new Vector2(d.x, d.z).magnitude < 2.4f && center.y < 9f && Mathf.Abs(d.y) < 12f) return;
 		}
 		if (!world.Place(c, inv.Held.id)) return;
-		inv.UseHeld();
+		if (!Creative) inv.UseHeld();
 		sfx.PlayOneShot(sPlace);
 	}
 
@@ -725,7 +777,7 @@ public class ZaaCraftMode : MonoBehaviour
 	// ---------- Can ve açlık ----------
 	public void Hurt(float dmg, bool armor = true)
 	{
-		if (dmg <= 0f || gc.debugMode || player.gameOver) return;
+		if (dmg <= 0f || gc.debugMode || player.gameOver || Creative) return;
 		if (armor && inv.ArmorPoints > 0)
 		{
 			dmg = inv.Protect(dmg);
@@ -745,6 +797,7 @@ public class ZaaCraftMode : MonoBehaviour
 
 	void StepHunger(float dt)
 	{
+		if (Creative) { hp = MaxHp; food = MaxFood; exhaustion = 0f; return; }
 		Vector3 v = player.cc.velocity; v.y = 0f;
 		if (v.magnitude > 1f)
 			exhaustion += dt * (Singleton<InputManager>.Instance.GetActionKey(InputAction.Run) ? 0.22f : 0.05f);
