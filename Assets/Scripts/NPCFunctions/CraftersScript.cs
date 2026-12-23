@@ -54,7 +54,7 @@ public class CraftersScript : MonoBehaviour
 	{
 		if (gc.notebooks >= 7) // If the player has more then 7 notebooks
 		{
-			Vector3 direction = player.position - transform.position;
+			Vector3 direction = ZaaCraftMode.SightDirection(transform.position + Vector3.up * 2f, player, player.position - transform.position);
 			RaycastHit raycastHit;
 			if (Physics.Raycast(transform.position + Vector3.up * 2f, direction, out raycastHit, float.PositiveInfinity, 769, QueryTriggerInteraction.Ignore) & raycastHit.transform.tag == "Player" & craftersRenderer.isVisible & sprite.activeSelf) // If Arts is Visible, and active and sees the player
 			{

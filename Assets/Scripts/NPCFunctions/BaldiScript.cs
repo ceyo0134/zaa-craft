@@ -94,7 +94,7 @@ public class BaldiScript : MonoBehaviour
 		{
 			agent.speed = 0f;
 		}
-		Vector3 direction = player.position - transform.position; 
+		Vector3 direction = ZaaCraftMode.SightDirection(transform.position + Vector3.up * 2f, player, player.position - transform.position);
 		RaycastHit raycastHit;
 		if (Physics.Raycast(transform.position + Vector3.up * 2f, direction, out raycastHit, float.PositiveInfinity, 769, QueryTriggerInteraction.Ignore) & raycastHit.transform.tag == "Player") //Create a raycast, if the raycast hits the player, Baldi can see the player
 		{
@@ -141,6 +141,7 @@ public class BaldiScript : MonoBehaviour
 			Wander();
 		}
 		moveFrames = 10f;
+		ZaaCraftMode.OnBaldiSlap(transform); // ZaaCraft: cetvel önündeki bloğu kırar
 		timeToMove = baldiWait - baldiTempAnger;
 		previous = transform.position; // Set previous to Baldi's current location
 		baldiAudio.PlayOneShot(slap); //Play the slap sound

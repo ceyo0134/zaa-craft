@@ -45,6 +45,10 @@ public class PlayerScript : MonoBehaviour
 		playerRotation.eulerAngles = playerRotation.eulerAngles + Vector3.up * ControlFreak2.CF2Input.GetAxis("Mouse X") * mouseSensitivity * Time.timeScale * flipaturn;
 		transform.rotation = playerRotation;
 	}
+	public void AddLook(float yaw) // ZaaCraft: tuş üstünde kaydırarak bakma
+	{
+		playerRotation.eulerAngles = playerRotation.eulerAngles + Vector3.up * yaw * flipaturn;
+	}
 	private void PlayerMove()
 	{
 		float turnInput = ControlFreak2.CF2Input.GetAxis("Strafe");
@@ -115,6 +119,7 @@ public class PlayerScript : MonoBehaviour
 	{
 		if (other.transform.name == "Baldi" & !gc.debugMode)
 		{
+			if (ZaaCraftMode.HandlesBaldiTouch()) return; // ZaaCraft: Baldi can götürür, tek dokunuşta bitirmez
 			gameOver = true;
 			RenderSettings.skybox = blackSky; //Sets the skybox black
 			StartCoroutine(KeepTheHudOff()); //Hides the Hud

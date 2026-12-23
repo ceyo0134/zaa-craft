@@ -37,7 +37,7 @@ public class CameraScript : MonoBehaviour
 		if (!ps.gameOver & !ps.jumpRope)
 		{
 			transform.position = player.transform.position + offset; //Teleport to the player, then move based on the offset vector
-			transform.rotation = player.transform.rotation * Quaternion.Euler(0f, (float)lookBehind, 0f); //Rotate based on player direction + lookbehind
+			transform.rotation = player.transform.rotation * Quaternion.Euler(ZaaCraftMode.Pitch, (float)lookBehind, 0f); //Rotate based on player direction + lookbehind
 		}
 		else if (ps.gameOver)
 		{

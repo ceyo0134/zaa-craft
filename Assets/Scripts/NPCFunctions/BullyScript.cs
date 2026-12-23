@@ -32,7 +32,7 @@ public class BullyScript : MonoBehaviour
 	}
 	private void FixedUpdate()
 	{
-		Vector3 direction = player.position - transform.position;
+		Vector3 direction = ZaaCraftMode.SightDirection(transform.position + new Vector3(0f, 4f, 0f), player, player.position - transform.position);
 		RaycastHit raycastHit;
 		if (Physics.Raycast(transform.position + new Vector3(0f, 4f, 0f), direction, out raycastHit, float.PositiveInfinity, 769, QueryTriggerInteraction.Ignore) & raycastHit.transform.tag == "Player" & (transform.position - player.position).magnitude <= 30f & active)
 		{

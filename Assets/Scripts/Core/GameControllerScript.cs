@@ -404,7 +404,7 @@ public class GameControllerScript : MonoBehaviour
 			}
 			else if (item[itemSelected] == 4)
 			{
-				Instantiate<GameObject>(bsodaSpray, playerTransform.position, cameraTransform.rotation);
+				Instantiate<GameObject>(bsodaSpray, playerTransform.position, ZaaCraftMode.On ? Quaternion.Euler(0f, cameraTransform.eulerAngles.y, 0f) : cameraTransform.rotation);
 				SchoolBlurScreenEffects.NotifyBsodaThrown();
 				ResetItem();
 				player.ResetGuilt("drink", 1f);
